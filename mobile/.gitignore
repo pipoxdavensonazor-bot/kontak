@@ -3,7 +3,6 @@ android/.gradle/
 android/app/build/
 android/build/
 android/local.properties
-android/app/google-services.json
 android/app/src/main/assets/public/
 ios/App/Pods/
 ios/App/build/

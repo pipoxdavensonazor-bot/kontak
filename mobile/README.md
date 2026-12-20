@@ -15,7 +15,7 @@ Wrapper natif **Capacitor** autour de Kontak (`https://kontak.klirline.com`) pou
 1. Dans la [console Firebase](https://console.firebase.google.com/), crée (ou ouvre) un projet Firebase pour Kontak et ajoute une application Android avec l'ID de package :
    - `com.klirline.kontak`
 2. Télécharge le fichier `google-services.json` et place-le ici :
-   - `mobile/android/app/google-services.json` *(ignoré par git, ne jamais le commiter)*
+   - `mobile/android/app/google-services.json` *(config client Firebase, versionnée dans le dépôt ; le secret GitHub Actions `ANDROID_GOOGLE_SERVICES_JSON`, s'il est défini, la remplace en CI)*
 3. Dans Firebase → **Paramètres du projet → Comptes de service**, génère une clé privée JSON et configure ces 3 secrets sur le Worker Cloudflare (via `npx wrangler secret put <NOM>`) :
    - `FCM_PROJECT_ID` (ex: `kontak-xxxx`)
    - `FCM_CLIENT_EMAIL` (`client_email` du JSON)
