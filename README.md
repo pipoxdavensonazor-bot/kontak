@@ -1,4 +1,4 @@
-# Kontak v29
+# Kontak v30
 
 Messagerie temps réel et appels audio/vidéo (WebRTC), en créole haïtien.
 Servie par **Cloudflare Workers** : un Worker (`src/worker.js`), un Durable Object
@@ -21,6 +21,12 @@ du service worker, `console` et `GET /version`). La barre de connexion n’appar
 qu’en cas de problème, en créole simple. Les pastilles marketing (« Mòd SAT », etc.),
 le pied de page technique et le bouton TURN ont été retirés ; TURN reste actif
 côté serveur. Langue, contraste et mode « Rezo fèb » sont dans le menu Paramèt.
+
+## Appels natifs Android & iOS (v30)
+
+- Migration D1 `0008_device_tokens.sql` et module `src/native-push.js` (FCM HTTP v1 haute priorité pour Android + APNs VoIP PushKit pour iOS, 100 % Web Crypto).
+- Bridge Capacitor dans `public/app.js` + sonnerie téléphonique multi-harmoniques dans l'app web.
+- Projet mobile natif dans `mobile/` (`mobile/android` + `mobile/ios`, voir `mobile/README.md`).
 
 ## Mot-symbole (v29)
 

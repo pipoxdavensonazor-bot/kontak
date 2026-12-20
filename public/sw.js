@@ -1,9 +1,9 @@
-const CACHE = "kontak-v29";
+const CACHE = "kontak-v30";
 const PRECACHE = [
   "/",
   "/index.html",
-  "/styles.css?v=29",
-  "/app.js?v=29",
+  "/styles.css?v=30",
+  "/app.js?v=30",
   "/manifest.json",
   "/logo.svg",
   "/favicon.svg",

@@ -106,6 +106,17 @@ const SCHEMAS = {
     }),
     previous: z.string().max(800).nullish(),
   }),
+  nativePushSubscribe: z.object({
+    type: z.literal("nativePushSubscribe"),
+    platform: z.enum(["android_fcm", "ios_voip"]),
+    token: z.string().trim().min(8).max(512),
+    bundleId: z.string().trim().max(160).nullish(),
+    sandbox: z.boolean().nullish(),
+  }),
+  nativePushUnsubscribe: z.object({
+    type: z.literal("nativePushUnsubscribe"),
+    token: z.string().trim().min(8).max(512),
+  }),
   getCalls: bare("getCalls"),
   matchContacts: z.object({
     type: z.literal("matchContacts"),

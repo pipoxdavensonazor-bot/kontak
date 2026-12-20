@@ -1,0 +1,9 @@
+{
+  "appId": "com.klirline.kontak",
+  "appName": "Kontak",
+  "webDir": "../public",
+  "server": {
+    "url": "https://kontak.klirline.com",
+    "cleartext": false
+  }
+}

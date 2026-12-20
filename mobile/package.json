@@ -1,0 +1,19 @@
+{
+  "name": "kontak-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Capacitor Android & iOS native wrapper for Kontak (FCM high-priority + CallKit/PushKit)",
+  "scripts": {
+    "sync": "cap sync",
+    "cap:android": "cap sync android && cap open android",
+    "cap:ios": "cap sync ios && cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.2.0",
+    "@capacitor/core": "^7.2.0",
+    "@capacitor/ios": "^7.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.2.0"
+  }
+}
