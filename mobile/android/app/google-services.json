@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "943942097405",
+    "project_id": "kontak-klirline",
+    "storage_bucket": "kontak-klirline.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:943942097405:android:4109f38f5787153943e194",
+        "android_client_info": {
+          "package_name": "com.klirline.kontak"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDlwI8KdJ6p6cTtjBhy7FHeefHMWB8sj4k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

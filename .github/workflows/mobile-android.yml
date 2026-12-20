@@ -38,11 +38,29 @@ jobs:
           npm ci
           npx cap sync android
 
+      - name: Provide google-services.json (Firebase FCM) from secret if set
+        working-directory: mobile/android/app
+        env:
+          ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$ANDROID_GOOGLE_SERVICES_JSON" ]; then
+            echo "$ANDROID_GOOGLE_SERVICES_JSON" | base64 -d > google-services.json
+            echo "google-services.json written from secret ANDROID_GOOGLE_SERVICES_JSON"
+          elif [ -f google-services.json ]; then
+            echo "using committed google-services.json"
+          else
+            echo "::warning::google-services.json missing: FCM will not be compiled into the APK"
+          fi
+          if [ -f google-services.json ]; then
+            node -e 'const d=require("./google-services.json");const c=d.client.find(c=>c.client_info.android_client_info.package_name==="com.klirline.kontak");if(!c)process.exit(1);console.log("project",d.project_info.project_id,"app",c.client_info.mobilesdk_app_id)'
+          fi
+
       - name: Build Android Debug APK
         working-directory: mobile/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --info | tee gradle-build.log
+          grep -E "> Task :app:processDebugGoogleServices( UP-TO-DATE| FROM-CACHE)?$" gradle-build.log
 
       - name: Upload Android Debug APK
         uses: actions/upload-artifact@v4
