@@ -101,3 +101,14 @@ export const emailOtps = sqliteTable("email_otps", {
   ip: text("ip"),
   sender: text("sender"),
 });
+
+export const deviceTokens = sqliteTable("device_tokens", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id").notNull(),
+  platform: text("platform").notNull(),
+  token: text("token").notNull().unique(),
+  bundleId: text("bundle_id"),
+  sandbox: integer("sandbox").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});

@@ -4,11 +4,11 @@ import worker, { iceServersFor } from "../src/worker.js";
 import { call, connect, register, ORIGIN } from "./helpers.js";
 
 describe("HTTP endpoints", () => {
-  it("serves the app shell with build v29", async () => {
+  it("serves the app shell with build v30", async () => {
     const res = await call("/");
     expect(res.status).toBe(200);
     const app = await (await call("/app.js")).text();
-    expect(app).toContain('BUILD = "v29"');
+    expect(app).toContain('BUILD = "v30"');
     expect(app).toContain('console.info("Kontak"');
     expect(app).not.toContain('" · " + BUILD');
   });
@@ -16,10 +16,10 @@ describe("HTTP endpoints", () => {
   it("exposes the build on /version only, not in the UI", async () => {
     const res = await call("/version");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ build: "v29" });
+    expect(await res.json()).toEqual({ build: "v30" });
     const html = await (await call("/")).text();
     expect(html).not.toContain("Dekonekte");
-    expect(html).not.toContain(" · v29");
+    expect(html).not.toContain(" · v30");
     expect(html).not.toContain("BUILD");
     expect(html).not.toContain("Mòd SAT");
     expect(html).not.toContain("Mode SAT");
@@ -84,9 +84,9 @@ describe("HTTP endpoints", () => {
 });
 
 describe("service worker", () => {
-  it("uses cache v29 and never caches /media or /verify", async () => {
+  it("uses cache v30 and never caches /media or /verify", async () => {
     const sw = await (await call("/sw.js")).text();
-    expect(sw).toContain('"kontak-v29"');
+    expect(sw).toContain('"kontak-v30"');
     expect(sw).toContain('url.pathname.startsWith("/media")');
     expect(sw).toContain('url.pathname.startsWith("/verify")');
   });

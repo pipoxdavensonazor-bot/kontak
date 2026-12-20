@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const BUILD = "v29";
+  const BUILD = "v30";
   try { console.info("Kontak", BUILD); } catch {}
   const $ = (id) => document.getElementById(id);
   const STR = {
@@ -147,7 +147,11 @@
     toast(T("welcome") + " " + me.name + "!");
     paintMe();
     maybeShowVerify();
-    if (isIos()) showIosCard();
+    if (nativeCallPlugin()) {
+      initNativeCallBridge();
+      syncNativePushToken();
+      checkNativePendingAction();
+    } else if (isIos()) showIosCard();
     else enablePush();
     send({ type: "getConversations" });
     send({ type: "getCalls" });
@@ -227,6 +231,7 @@
       pendingOffer = null;
       $("incoming").hidden = true;
       stopRing();
+      nativeEndCall(o.callId || activeCallId);
       if (o.type === "call-ended") toast("Apèl la fini");
     }
     else if (o.type === "calls") {
@@ -1072,6 +1077,14 @@
     }
     pendingOffer = o;
     if (o.callId) activeCallId = o.callId;
+    if (nativePendingAction && Date.now() - nativePendingAction.at < 20000) {
+      const act = nativePendingAction;
+      if (!act.callId || !o.callId || act.callId === o.callId) {
+        nativePendingAction = null;
+        if (act.action === "accept") { $("acceptBtn").click(); return; }
+        if (act.action === "decline") { $("declineBtn").click(); return; }
+      }
+    }
     if (autoAccept) {
       autoAccept = false;
       $("acceptBtn").click();
@@ -1133,10 +1146,12 @@
   };
 
   $("declineBtn").onclick = () => {
-    if (pendingOffer) send({ type: "callDecline", convId: pendingOffer.convId, callId: pendingOffer.callId || activeCallId });
+    const cid = (pendingOffer && pendingOffer.callId) || activeCallId;
+    if (pendingOffer) send({ type: "callDecline", convId: pendingOffer.convId, callId: cid });
     pendingOffer = null;
     $("incoming").hidden = true;
     stopRing();
+    nativeEndCall(cid);
   };
 
   function onCallAnswer(o) {
@@ -1160,30 +1175,118 @@
     if (ringCtx) { ringCtx.close().catch(() => {}); ringCtx = null; }
     systemStopRing();
   }
-  function beep(ctx, freq, at, dur) {
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = "sine";
-    o.frequency.value = freq;
-    g.gain.value = 0.05;
-    o.connect(g);
-    g.connect(ctx.destination);
-    o.start(at);
-    o.stop(at + dur);
+  function ringTone(ctx, freqs, at, dur, peak) {
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, at);
+    master.gain.linearRampToValueAtTime(peak, at + 0.03);
+    master.gain.setValueAtTime(peak * 0.85, at + Math.max(0.05, dur - 0.08));
+    master.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    master.connect(ctx.destination);
+    freqs.forEach(([freq, weight]) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(freq, at);
+      g.gain.setValueAtTime(weight, at);
+      o.connect(g);
+      g.connect(master);
+      o.start(at);
+      o.stop(at + dur + 0.02);
+    });
   }
   function startRing(outgoing) {
     stopRing();
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     ringCtx = new Ctx();
+    if (ringCtx.state === "suspended") ringCtx.resume().catch(() => {});
     const burst = () => {
       if (!ringCtx) return;
       const t = ringCtx.currentTime;
-      if (outgoing) beep(ringCtx, 440, t, 1);
-      else { beep(ringCtx, 440, t, 0.18); beep(ringCtx, 480, t + 0.22, 0.25); }
+      if (outgoing) {
+        // Classic soft ringback dual-tone (440 + 480 Hz)
+        ringTone(ringCtx, [[440, 0.55], [480, 0.45]], t, 1.2, 0.06);
+      } else {
+        // Realistic double phone ring with warm harmonics
+        const chord = [[440, 0.5], [480, 0.35], [880, 0.12], [960, 0.08]];
+        ringTone(ringCtx, chord, t, 0.42, 0.12);
+        ringTone(ringCtx, chord, t + 0.58, 0.42, 0.12);
+      }
     };
     burst();
-    ringTimer = setInterval(burst, outgoing ? 2500 : 1800);
+    ringTimer = setInterval(burst, outgoing ? 3500 : 3000);
+  }
+
+  // Native Capacitor bridge (Android FCM + Full-Screen Intent / iOS PushKit + CallKit)
+  let nativeBridgeReady = false;
+  let nativePendingAction = null;
+  function nativeCallPlugin() {
+    return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.KontakCall
+      ? window.Capacitor.Plugins.KontakCall
+      : null;
+  }
+  function sendNativeTokenPayload(info) {
+    if (!info || !info.token || !info.platform) return;
+    send({
+      type: "nativePushSubscribe",
+      platform: info.platform,
+      token: String(info.token),
+      bundleId: info.bundleId || undefined,
+      sandbox: !!info.sandbox
+    });
+  }
+  async function syncNativePushToken() {
+    const plugin = nativeCallPlugin();
+    if (!plugin || typeof plugin.getPushToken !== "function") return;
+    try {
+      const info = await plugin.getPushToken();
+      sendNativeTokenPayload(info);
+    } catch {}
+  }
+  function handleNativeCallAction(action, callId) {
+    if (!action) return;
+    if (action === "accept") {
+      if (pendingOffer) {
+        $("acceptBtn").click();
+      } else {
+        nativePendingAction = { action: "accept", callId: callId || "", at: Date.now() };
+        send({ type: "replayCall" });
+      }
+    } else if (action === "decline") {
+      if (pendingOffer) {
+        $("declineBtn").click();
+      } else {
+        nativePendingAction = { action: "decline", callId: callId || "", at: Date.now() };
+        send({ type: "dismissCall" });
+        nativeEndCall(callId || activeCallId);
+      }
+    }
+  }
+  async function checkNativePendingAction() {
+    const plugin = nativeCallPlugin();
+    if (!plugin || typeof plugin.consumePendingAction !== "function") return;
+    try {
+      const pending = await plugin.consumePendingAction();
+      if (pending && pending.action) {
+        handleNativeCallAction(pending.action, pending.callId || "");
+      }
+    } catch {}
+  }
+  function nativeEndCall(callId) {
+    const plugin = nativeCallPlugin();
+    if (!plugin || typeof plugin.endCall !== "function") return;
+    try { plugin.endCall({ callId: String(callId || "") }).catch(() => {}); } catch {}
+  }
+  function initNativeCallBridge() {
+    if (nativeBridgeReady) return;
+    const plugin = nativeCallPlugin();
+    if (!plugin || typeof plugin.addListener !== "function") return;
+    nativeBridgeReady = true;
+    try {
+      plugin.addListener("pushToken", (info) => sendNativeTokenPayload(info));
+      plugin.addListener("callAccept", (data) => handleNativeCallAction("accept", data && data.callId));
+      plugin.addListener("callDecline", (data) => handleNativeCallAction("decline", data && data.callId));
+    } catch {}
   }
   function isIos() {
     return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -1308,6 +1411,8 @@
     $("localVid").srcObject = null;
     layoutCall();
     if (notifyPeer && callConv) send({ type: "callHangup", convId: callConv, callId: activeCallId });
+    nativeEndCall(activeCallId);
+    activeCallId = null;
     callConv = null;
     iceQueue = [];
     pendingOffer = null;

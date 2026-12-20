@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { getDb, schema, eq, and, or, desc, lt } from "./db/index.js";
 import { RegisterSchema, LoginSchema, validate, parseIncoming } from "./validation.js";
 import { sendWebPush } from "./push.js";
+import { sendNativeCallPush, sendNativeCallCancel } from "./native-push.js";
 import { mediaLabel } from "./media.js";
 
 export function maskPhone(phone) {
@@ -88,6 +89,8 @@ export class KontakRoom extends DurableObject {
         case "getPhoto": return await this.handleGetPhoto(ws, msg);
         case "markRead": return await this.handleMarkRead(ws, msg);
         case "pushSubscribe": return await this.handlePushSubscribe(ws, msg);
+        case "nativePushSubscribe": return await this.handleNativePushSubscribe(ws, msg);
+        case "nativePushUnsubscribe": return await this.handleNativePushUnsubscribe(ws, msg);
         case "getCalls": return await this.handleGetCalls(ws);
         case "matchContacts": return await this.handleMatchContacts(ws, msg);
         case "callAdd": return await this.handleCallAdd(ws, msg);
@@ -187,6 +190,10 @@ export class KontakRoom extends DurableObject {
     for (const [key, ring] of list) {
       if (!ring || now - ring.at > 45000) {
         try { await this.ctx.storage.delete(key); } catch {}
+        if (ring && ring.to) {
+          const expiredCallId = ring.callId || (ring.msg && ring.msg.callId) || "";
+          await sendNativeCallCancel(this.env.DB, ring.to, { callId: expiredCallId, fromId: ring.from, fromName: ring.fromName || "", kind: "call_cancel" }, this.env);
+        }
         continue;
       }
       await this.pushTo(ring.to, {
@@ -209,8 +216,10 @@ export class KontakRoom extends DurableObject {
     await this.clearRing(meId);
     this.clearBusy(meId);
     if (ring && ring.from) {
+      const dismissCallId = ring.callId || (ring.msg && ring.msg.callId) || "";
       this.clearBusy(ring.from);
-      this.broadcastToUser(ring.from, { type: "callDecline", from: meId, convId: ring.msg && ring.msg.convId });
+      this.broadcastToUser(ring.from, { type: "callDecline", from: meId, convId: ring.msg && ring.msg.convId, callId: dismissCallId });
+      await sendNativeCallCancel(this.env.DB, meId, { callId: dismissCallId, fromId: ring.from, fromName: ring.fromName || "", kind: "call_cancel" }, this.env);
     }
   }
 
@@ -277,7 +286,9 @@ export class KontakRoom extends DurableObject {
           "CREATE TABLE IF NOT EXISTS phone_otps (id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT NOT NULL, user_id INTEGER NOT NULL, code_hash TEXT NOT NULL, salt TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER, ip TEXT, sender TEXT)",
           "ALTER TABLE users ADD COLUMN email TEXT",
           "ALTER TABLE users ADD COLUMN email_verified_at INTEGER",
-          "CREATE TABLE IF NOT EXISTS email_otps (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, user_id INTEGER NOT NULL, code_hash TEXT NOT NULL, salt TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER, ip TEXT, sender TEXT)"
+          "CREATE TABLE IF NOT EXISTS email_otps (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, user_id INTEGER NOT NULL, code_hash TEXT NOT NULL, salt TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER, ip TEXT, sender TEXT)",
+          "CREATE TABLE IF NOT EXISTS device_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, platform TEXT NOT NULL, token TEXT NOT NULL UNIQUE, bundle_id TEXT, sandbox INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+          "CREATE INDEX IF NOT EXISTS idx_device_tokens_user_id ON device_tokens(user_id)"
         ];
         for (const sql of sqls) {
           try { await this.env.DB.prepare(sql).run(); } catch {}
@@ -326,6 +337,25 @@ export class KontakRoom extends DurableObject {
       "INSERT INTO push_subs (user_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth"
     ).bind(meId, endpoint, p256dh, auth).run();
     this.send(ws, { type: "push-ok" });
+  }
+
+  async handleNativePushSubscribe(ws, msg) {
+    const meId = this.needUser(ws);
+    const now = Date.now();
+    const bundleId = msg.bundleId ? String(msg.bundleId).trim().slice(0, 160) : null;
+    const sandbox = msg.sandbox ? 1 : 0;
+    await this.env.DB.prepare(
+      "INSERT INTO device_tokens (user_id, platform, token, bundle_id, sandbox, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform, bundle_id = excluded.bundle_id, sandbox = excluded.sandbox, updated_at = excluded.updated_at"
+    ).bind(meId, msg.platform, msg.token, bundleId, sandbox, now, now).run();
+    this.send(ws, { type: "native-push-ok", platform: msg.platform });
+  }
+
+  async handleNativePushUnsubscribe(ws, msg) {
+    const meId = this.needUser(ws);
+    await this.env.DB.prepare(
+      "DELETE FROM device_tokens WHERE token = ? AND user_id = ?"
+    ).bind(msg.token, meId).run();
+    this.send(ws, { type: "native-push-unsubscribed" });
   }
 
   // Phone numbers are private: a full number is only returned when the caller
@@ -948,6 +978,7 @@ export class KontakRoom extends DurableObject {
         this.send(ws, { type: "call-state", callId: call.id, convId: msg.convId });
       }
     }
+    const activeCallId = (call && call.id) || msg.callId || "";
     if (msg.type === "callAnswer") {
       if (call) {
         call.state = "accepted";
@@ -957,6 +988,7 @@ export class KontakRoom extends DurableObject {
       }
       await this.markAnswered(meId, peerId);
       await this.clearRing(meId);
+      await sendNativeCallCancel(this.env.DB, meId, { callId: activeCallId, fromId: peerId, fromName, kind: "call_answered" }, this.env);
     }
     if (msg.type === "callHangup" || msg.type === "callDecline") {
       if (call) {
@@ -967,18 +999,33 @@ export class KontakRoom extends DurableObject {
       this.clearBusy(peerId);
       await this.clearRing(meId);
       await this.clearRing(peerId);
+      await Promise.all([
+        sendNativeCallCancel(this.env.DB, peerId, { callId: activeCallId, fromId: meId, fromName, kind: "call_cancel" }, this.env),
+        sendNativeCallCancel(this.env.DB, meId, { callId: activeCallId, fromId: peerId, fromName, kind: "call_cancel" }, this.env),
+      ]);
     }
 
-    const delivered = { ...msg, from: meId, fromName, callId: (call && call.id) || msg.callId };
+    const delivered = { ...msg, from: meId, fromName, callId: activeCallId || undefined };
     this.broadcastToUser(peerId, delivered);
     if (fresh && peerId > 0) {
+      const mode = msg.audioOnly ? "audio" : "video";
       await this.saveRing(peerId, meId, fromName, delivered);
-      await this.pushTo(peerId, {
-        title: "Apèl Kontak",
-        body: fromName + " ap rele ou",
-        tag: "call",
-        kind: "call"
-      });
+      await Promise.all([
+        this.pushTo(peerId, {
+          title: "Apèl Kontak",
+          body: fromName + " ap rele ou",
+          tag: "call",
+          kind: "call",
+          callId: activeCallId
+        }),
+        sendNativeCallPush(this.env.DB, peerId, {
+          callId: activeCallId,
+          fromId: meId,
+          fromName,
+          mode,
+          kind: "call"
+        }, this.env),
+      ]);
     }
   }
 
@@ -1041,14 +1088,20 @@ export class KontakRoom extends DurableObject {
     await this.recordCall(to, meId, "audio", "miss");
     this.markSeen(to, people.map((p) => p.id));
     this.markSeen(meId, [to]);
+    const inviteCallId = crypto.randomUUID();
+    const inviterName = me ? me.name : "?";
     this.broadcastToUser(to, {
       type: "callInvite",
+      callId: inviteCallId,
       from: meId,
-      fromName: me ? me.name : "?",
+      fromName: inviterName,
       convId: msg.convId,
       with: people
     });
-    await this.pushTo(to, { title: "Apèl Kontak", body: (me ? me.name : "Yon moun") + " vle ajoute ou nan apèl la", tag: "call", kind: "call" });
+    await Promise.all([
+      this.pushTo(to, { title: "Apèl Kontak", body: (me ? me.name : "Yon moun") + " vle ajoute ou nan apèl la", tag: "call", kind: "call", callId: inviteCallId }),
+      sendNativeCallPush(this.env.DB, to, { callId: inviteCallId, fromId: meId, fromName: inviterName, mode: "audio", kind: "call" }, this.env),
+    ]);
   }
 
   async relayMesh(ws, msg) {
