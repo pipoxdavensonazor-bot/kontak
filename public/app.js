@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const BUILD = "v31";
+  const BUILD = "v32";
   try { console.info("Kontak", BUILD); } catch {}
   const $ = (id) => document.getElementById(id);
   const STR = {
@@ -1043,20 +1043,323 @@
     }
   }
 
-  function layoutCall() {
-    const box = $("videoOverlay");
-    if (!box) return;
-    const n = document.querySelectorAll("#vids .tile").length;
-    box.classList.toggle("grid", n >= 3);
-    box.classList.toggle("pip", n < 3);
-    const stream = $("remoteVid") && $("remoteVid").srcObject;
-    const video = stream && stream.getVideoTracks && stream.getVideoTracks().some((t) => t.readyState !== "ended");
-    box.classList.toggle("audio-only", !video);
-    const localVideo = localStream && localStream.getVideoTracks().some((t) => t.enabled && t.readyState !== "ended");
-    box.classList.toggle("no-cam", !localVideo);
+  const callUi = {
+    minimized: false,
+    swapped: false,
+    pipCollapsed: false,
+    spotlightId: null,
+    stripCollapsed: false,
+    hiddenIds: new Set(),
+    chromeHidden: false,
+    facingMode: "user",
+    timerStart: 0,
+    timerId: null
+  };
+
+  function callInitials(name) {
+    const parts = String(name || "K").trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return "K";
+    return (parts[0][0] + (parts[1] ? parts[1][0] : "")).toUpperCase();
+  }
+  function formatCallTime(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    const mm = String(m).padStart(2, "0");
+    const ss = String(r).padStart(2, "0");
+    return h > 0 ? h + ":" + mm + ":" + ss : mm + ":" + ss;
+  }
+  function updateCallTimerDisplay() {
+    if (!callUi.timerStart) return;
+    const txt = formatCallTime((Date.now() - callUi.timerStart) / 1000);
+    if ($("callTimer")) { $("callTimer").textContent = txt; $("callTimer").hidden = false; }
+    if ($("miniBarTime")) $("miniBarTime").textContent = txt;
+    if ($("miniPipTime")) $("miniPipTime").textContent = txt;
+  }
+  function startCallTimer(initialSeconds = 0) {
+    if (callUi.timerId) clearInterval(callUi.timerId);
+    callUi.timerStart = Date.now() - Math.max(0, initialSeconds) * 1000;
+    updateCallTimerDisplay();
+    callUi.timerId = setInterval(updateCallTimerDisplay, 1000);
+  }
+  function stopCallTimer() {
+    if (callUi.timerId) { clearInterval(callUi.timerId); callUi.timerId = null; }
+    callUi.timerStart = 0;
+    if ($("callTimer")) { $("callTimer").textContent = "00:00"; $("callTimer").hidden = true; }
+    if ($("miniBarTime")) $("miniBarTime").textContent = "00:00";
+    if ($("miniPipTime")) $("miniPipTime").textContent = "00:00";
   }
   function setCallName(name) {
-    if ($("remoteName") && name) $("remoteName").textContent = name;
+    const label = name || "Kontak";
+    const init = callInitials(label);
+    if ($("remoteName")) $("remoteName").textContent = label;
+    if ($("callTitle")) $("callTitle").textContent = label;
+    if ($("audioPeerName")) $("audioPeerName").textContent = label;
+    if ($("miniBarName")) $("miniBarName").textContent = label;
+    if ($("miniPipName")) $("miniPipName").textContent = label;
+    if ($("remoteAvatar")) $("remoteAvatar").textContent = init;
+    if ($("audioAvatar")) $("audioAvatar").textContent = init;
+    if ($("miniPipAvatar")) $("miniPipAvatar").textContent = init;
+  }
+  function streamHasVideo(stream) {
+    return !!(stream && stream.getVideoTracks && stream.getVideoTracks().some((t) => t.enabled !== false && t.readyState !== "ended"));
+  }
+  function tileHasVideo(tile) {
+    const v = tile && tile.querySelector("video");
+    return streamHasVideo(v && v.srcObject);
+  }
+  function syncCallButtons() {
+    const audioTrack = localStream && localStream.getAudioTracks()[0];
+    const muted = audioTrack ? !audioTrack.enabled : false;
+    const videoTrack = localStream && localStream.getVideoTracks()[0];
+    const camOff = videoTrack ? !videoTrack.enabled : !streamHasVideo($("localVid") && $("localVid").srcObject);
+    if ($("muteBtn")) {
+      $("muteBtn").classList.toggle("is-off", muted);
+      $("muteBtn").setAttribute("aria-pressed", String(muted));
+      $("muteBtn").title = muted ? "Mikwo koupe" : "Mikwo";
+    }
+    if ($("miniMuteBtn")) {
+      $("miniMuteBtn").classList.toggle("is-off", muted);
+      $("miniMuteBtn").setAttribute("aria-pressed", String(muted));
+    }
+    if ($("camBtn")) {
+      $("camBtn").classList.toggle("is-off", camOff);
+      $("camBtn").setAttribute("aria-pressed", String(camOff));
+      $("camBtn").title = camOff ? "Kamera koupe" : "Kamera";
+    }
+    if ($("shareBtn")) {
+      const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+      const isAudioOnly = $("videoOverlay") && $("videoOverlay").classList.contains("audio-only");
+      $("shareBtn").hidden = !canShare || isAudioOnly;
+      $("shareBtn").classList.toggle("is-active", !!screenTrack);
+      $("shareBtn").title = screenTrack ? "Kanpe pataj ekran" : "Pataje ekran";
+    }
+    if ($("flipCamBtn")) {
+      const isAudioOnly = $("videoOverlay") && $("videoOverlay").classList.contains("audio-only");
+      $("flipCamBtn").hidden = isAudioOnly;
+    }
+  }
+  function renderAudioGroup(tiles) {
+    const list = $("audioGroupList");
+    if (!list) return;
+    if (tiles.length < 3) {
+      list.hidden = true;
+      list.textContent = "";
+      return;
+    }
+    list.hidden = false;
+    list.textContent = "";
+    tiles.forEach((tile) => {
+      const name = (tile.querySelector(".tileName") && tile.querySelector(".tileName").textContent) || "Kontak";
+      const card = document.createElement("div");
+      card.className = "audio-member";
+      const av = document.createElement("div");
+      av.className = "call-avatar sm";
+      av.textContent = callInitials(name);
+      const sp = document.createElement("span");
+      sp.textContent = name;
+      card.append(av, sp);
+      list.appendChild(card);
+    });
+  }
+  function renderSpotlightStrip(tiles, spotId) {
+    const track = $("stripTrack");
+    if (!track) return;
+    track.textContent = "";
+    const others = tiles.filter((t) => t.dataset.pid !== spotId);
+    others.forEach((tile) => {
+      const pid = tile.dataset.pid;
+      const name = (tile.querySelector(".tileName") && tile.querySelector(".tileName").textContent) || "Kontak";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "strip-thumb" + (pid === "local" ? " is-local" : "");
+      btn.dataset.pid = pid;
+      btn.setAttribute("aria-label", "Agrandi " + name);
+      const src = tile.querySelector("video") && tile.querySelector("video").srcObject;
+      if (streamHasVideo(src)) {
+        const v = document.createElement("video");
+        v.autoplay = true;
+        v.playsInline = true;
+        v.muted = true;
+        v.srcObject = src;
+        v.play().catch(() => {});
+        btn.appendChild(v);
+      } else {
+        const fb = document.createElement("div");
+        fb.className = "thumb-fallback";
+        const av = document.createElement("div");
+        av.className = "call-avatar sm";
+        av.textContent = callInitials(name);
+        fb.appendChild(av);
+        btn.appendChild(fb);
+      }
+      const lbl = document.createElement("span");
+      lbl.className = "thumb-name";
+      lbl.textContent = name;
+      btn.appendChild(lbl);
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        callUi.spotlightId = pid;
+        layoutCall();
+      };
+      track.appendChild(btn);
+    });
+  }
+  function syncMiniCall() {
+    const overlay = $("videoOverlay");
+    const bar = $("callMiniBar");
+    const pip = $("callMiniPip");
+    const miniVid = $("miniVid");
+    if (!overlay || !bar || !pip) return;
+    if (!callUi.minimized) {
+      bar.hidden = true;
+      pip.hidden = true;
+      if (miniVid) miniVid.srcObject = null;
+      return;
+    }
+    overlay.hidden = true;
+    const isAudioOnly = overlay.classList.contains("audio-only");
+    if (isAudioOnly) {
+      bar.hidden = false;
+      pip.hidden = true;
+      if (miniVid) miniVid.srcObject = null;
+    } else {
+      bar.hidden = true;
+      pip.hidden = false;
+      let pickTile = callUi.spotlightId
+        ? document.querySelector('#vids .tile[data-pid="' + callUi.spotlightId + '"]')
+        : null;
+      if (!pickTile) pickTile = callUi.swapped ? $("localTile") : $("remoteTile");
+      let src = pickTile && pickTile.querySelector("video") && pickTile.querySelector("video").srcObject;
+      if (!streamHasVideo(src)) {
+        const anyVid = Array.from(document.querySelectorAll("#vids .tile video")).find((v) => streamHasVideo(v.srcObject));
+        src = anyVid ? anyVid.srcObject : null;
+      }
+      if (miniVid) {
+        if (miniVid.srcObject !== src) miniVid.srcObject = src || null;
+        if (src) miniVid.play().catch(() => {});
+      }
+      pip.classList.toggle("no-vid", !streamHasVideo(src));
+    }
+  }
+  function minimizeCall() {
+    callUi.minimized = true;
+    callUi.chromeHidden = false;
+    syncMiniCall();
+  }
+  function restoreCall() {
+    callUi.minimized = false;
+    if ($("videoOverlay")) $("videoOverlay").hidden = false;
+    syncMiniCall();
+    layoutCall();
+  }
+  function layoutCall() {
+    const box = $("videoOverlay");
+    const vids = $("vids");
+    if (!box || !vids) return;
+    const tiles = Array.from(vids.querySelectorAll(".tile"));
+    tiles.forEach((tile) => {
+      const hasV = tileHasVideo(tile);
+      tile.classList.toggle("cam-off", !hasV);
+      if (tile.classList.contains("extra")) tile.classList.toggle("voice", !hasV);
+    });
+    const anyVideo = tiles.some((t) => tileHasVideo(t));
+    const isAudioOnly = !anyVideo;
+    box.classList.toggle("audio-only", isAudioOnly);
+    box.classList.toggle("no-cam", !tileHasVideo($("localTile")));
+    if ($("audioStage")) $("audioStage").hidden = !isAudioOnly;
+    if (isAudioOnly) {
+      renderAudioGroup(tiles);
+      box.classList.remove("grid", "spotlight", "swapped", "pip-collapsed", "chrome-hidden");
+      box.classList.add("pip");
+      if ($("pipPill")) $("pipPill").hidden = true;
+      if ($("spotlightGridBtn")) $("spotlightGridBtn").hidden = true;
+      if ($("stripWrap")) $("stripWrap").hidden = true;
+      if ($("stripPill")) $("stripPill").hidden = true;
+      if ($("hiddenTilesPill")) $("hiddenTilesPill").hidden = true;
+      syncCallButtons();
+      syncMiniCall();
+      return;
+    }
+
+    if (tiles.length < 3) {
+      callUi.spotlightId = null;
+      callUi.stripCollapsed = false;
+      callUi.hiddenIds.clear();
+      tiles.forEach((t) => { t.classList.remove("is-spotlight", "is-hidden"); });
+      box.classList.add("pip");
+      box.classList.remove("grid", "spotlight");
+      box.classList.toggle("swapped", callUi.swapped);
+      box.classList.toggle("pip-collapsed", callUi.pipCollapsed);
+      if ($("pipPill")) {
+        const pipName = callUi.swapped ? (($("remoteName") && $("remoteName").textContent) || "Kontak") : "Ou";
+        $("pipPill").textContent = pipName + " ⤢";
+        $("pipPill").hidden = !callUi.pipCollapsed;
+      }
+      if ($("spotlightGridBtn")) $("spotlightGridBtn").hidden = true;
+      if ($("stripWrap")) $("stripWrap").hidden = true;
+      if ($("stripPill")) $("stripPill").hidden = true;
+      if ($("hiddenTilesPill")) $("hiddenTilesPill").hidden = true;
+    } else {
+      box.classList.remove("pip", "swapped", "pip-collapsed");
+      if ($("pipPill")) $("pipPill").hidden = true;
+      const spotTile = callUi.spotlightId
+        ? tiles.find((t) => t.dataset.pid === callUi.spotlightId)
+        : null;
+      if (spotTile) {
+        box.classList.add("spotlight");
+        box.classList.remove("grid");
+        tiles.forEach((t) => {
+          t.classList.remove("is-hidden");
+          t.classList.toggle("is-spotlight", t === spotTile);
+        });
+        if ($("spotlightGridBtn")) $("spotlightGridBtn").hidden = false;
+        if ($("hiddenTilesPill")) $("hiddenTilesPill").hidden = true;
+        const othersCount = tiles.length - 1;
+        if (callUi.stripCollapsed) {
+          if ($("stripWrap")) $("stripWrap").hidden = true;
+          if ($("stripPill")) {
+            $("stripPill").textContent = othersCount + " lòt moun ▴";
+            $("stripPill").hidden = false;
+          }
+        } else {
+          if ($("stripWrap")) $("stripWrap").hidden = false;
+          if ($("stripPill")) $("stripPill").hidden = true;
+          renderSpotlightStrip(tiles, callUi.spotlightId);
+        }
+      } else {
+        callUi.spotlightId = null;
+        box.classList.add("grid");
+        box.classList.remove("spotlight");
+        if ($("spotlightGridBtn")) $("spotlightGridBtn").hidden = true;
+        if ($("stripWrap")) $("stripWrap").hidden = true;
+        if ($("stripPill")) $("stripPill").hidden = true;
+        let visibleCount = 0;
+        let hiddenCount = 0;
+        tiles.forEach((t) => {
+          t.classList.remove("is-spotlight");
+          const wantHide = callUi.hiddenIds.has(t.dataset.pid);
+          t.classList.toggle("is-hidden", wantHide);
+          if (wantHide) hiddenCount++;
+          else visibleCount++;
+        });
+        if (visibleCount === 0 && tiles.length) {
+          callUi.hiddenIds.clear();
+          tiles.forEach((t) => t.classList.remove("is-hidden"));
+          visibleCount = tiles.length;
+          hiddenCount = 0;
+        }
+        vids.dataset.count = visibleCount <= 4 ? String(visibleCount) : "many";
+        if ($("hiddenTilesPill")) {
+          $("hiddenTilesPill").textContent = "Moun kache (" + hiddenCount + ") ▴";
+          $("hiddenTilesPill").hidden = hiddenCount === 0;
+        }
+      }
+    }
+    box.classList.toggle("chrome-hidden", callUi.chromeHidden);
+    syncCallButtons();
+    syncMiniCall();
   }
   function systemRing(title, body) {
     const msg = { type: "ring", title, body };
@@ -1117,7 +1420,8 @@
       if (!pc) return;
       if (pc.connectionState === "connected") {
         const hasVideo = localStream && localStream.getVideoTracks().some((t) => t.enabled);
-        $("callStat").textContent = hasVideo ? "Konekte · videyo" : "Konekte · odyo";
+        $("callStat").textContent = hasVideo ? "Apèl videyo" : "Apèl odyo";
+        if (!callUi.timerStart) startCallTimer();
         if (pc._drop) { clearTimeout(pc._drop); pc._drop = null; }
       }
       if (pc.connectionState === "failed") endCall();
@@ -1513,13 +1817,23 @@
     document.querySelectorAll("#vids .tile.extra").forEach((el) => el.remove());
     document.querySelectorAll("audio[id^='extraAudio']").forEach((el) => el.remove());
     if (screenTrack) { try { screenTrack.stop(); } catch {} screenTrack = null; }
-    if ($("shareBtn")) $("shareBtn").textContent = "Ekran";
+    stopCallTimer();
+    callUi.minimized = false;
+    callUi.swapped = false;
+    callUi.pipCollapsed = false;
+    callUi.spotlightId = null;
+    callUi.stripCollapsed = false;
+    callUi.hiddenIds.clear();
+    callUi.chromeHidden = false;
     if (pc) { try { pc.close(); } catch {} pc = null; }
     if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
     $("videoOverlay").hidden = true;
     $("incoming").hidden = true;
     $("remoteVid").srcObject = null;
     $("localVid").srcObject = null;
+    if ($("miniVid")) $("miniVid").srcObject = null;
+    if ($("callMiniBar")) $("callMiniBar").hidden = true;
+    if ($("callMiniPip")) $("callMiniPip").hidden = true;
     layoutCall();
     if (notifyPeer && callConv) send({ type: "callHangup", convId: callConv, callId: activeCallId });
     nativeEndCall(activeCallId);
@@ -1530,23 +1844,27 @@
   }
   $("hangBtn").onclick = () => endCall();
   $("muteBtn").onclick = () => {
-    if (!localStream) return;
+    if (!localStream) {
+      $("muteBtn").classList.toggle("is-off");
+      if ($("miniMuteBtn")) $("miniMuteBtn").classList.toggle("is-off", $("muteBtn").classList.contains("is-off"));
+      return;
+    }
     const t = localStream.getAudioTracks()[0];
     if (!t) return;
     t.enabled = !t.enabled;
-    $("muteBtn").textContent = t.enabled ? "Mikwo: ON" : "Mikwo: OFF";
+    syncCallButtons();
   };
   $("camBtn").onclick = async () => {
     if (!localStream) return;
     let t = localStream.getVideoTracks()[0];
     if (!t && pc) {
       try {
-        const cam = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user" } });
+        const cam = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: callUi.facingMode } });
         t = cam.getVideoTracks()[0];
         localStream.addTrack(t);
         pc.addTrack(t, localStream);
         attachVideo("localVid", localStream);
-        $("camBtn").textContent = "Kamera: ON";
+        layoutCall();
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         await limitVideoBitrate();
@@ -1558,7 +1876,28 @@
     }
     if (!t) return;
     t.enabled = !t.enabled;
-    $("camBtn").textContent = t.enabled ? "Kamera: ON" : "Kamera: OFF";
+    layoutCall();
+  };
+  if ($("flipCamBtn")) $("flipCamBtn").onclick = async () => {
+    if (!localStream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    const nextMode = callUi.facingMode === "user" ? "environment" : "user";
+    try {
+      const cam = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: nextMode } } });
+      const newTrack = cam.getVideoTracks()[0];
+      if (!newTrack) return;
+      const oldTrack = localStream.getVideoTracks()[0];
+      if (pc) {
+        const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
+        if (sender) await sender.replaceTrack(newTrack);
+      }
+      if (oldTrack) { localStream.removeTrack(oldTrack); try { oldTrack.stop(); } catch {} }
+      localStream.addTrack(newTrack);
+      callUi.facingMode = nextMode;
+      attachVideo("localVid", localStream);
+      layoutCall();
+    } catch {
+      toast("Pa ka chanje kamera a");
+    }
   };
   $("shareBtn").onclick = async () => {
     if (!pc || !localStream) return;
@@ -1571,7 +1910,7 @@
       if (sender) await sender.replaceTrack(cam);
       try { ending.stop(); } catch {}
       attachVideo("localVid", localStream);
-      $("shareBtn").textContent = "Ekran";
+      syncCallButtons();
       return;
     }
     try {
@@ -1588,9 +1927,76 @@
       }
       const preview = new MediaStream([screenTrack]);
       attachVideo("localVid", preview);
-      $("shareBtn").textContent = "Kanpe ekran";
+      syncCallButtons();
     } catch {
       toast("Pataj ekran refize");
+    }
+  };
+
+  // v32: Call UI interactions (minimize, restore, swap PiP, spotlight, strip collapse)
+  if ($("callMinBtn")) $("callMinBtn").onclick = () => minimizeCall();
+  if ($("miniBarExpand")) $("miniBarExpand").onclick = () => restoreCall();
+  if ($("miniPipExpand")) $("miniPipExpand").onclick = (e) => { e.stopPropagation(); restoreCall(); };
+  if ($("callMiniPip")) $("callMiniPip").onclick = (e) => {
+    if (e.target && e.target.closest("button")) return;
+    restoreCall();
+  };
+  if ($("miniHangBtn")) $("miniHangBtn").onclick = (e) => { e.stopPropagation(); endCall(); };
+  if ($("miniPipHang")) $("miniPipHang").onclick = (e) => { e.stopPropagation(); endCall(); };
+  if ($("miniMuteBtn")) $("miniMuteBtn").onclick = (e) => { e.stopPropagation(); $("muteBtn").click(); };
+  if ($("pipPill")) $("pipPill").onclick = () => { callUi.pipCollapsed = false; layoutCall(); };
+  if ($("spotlightGridBtn")) $("spotlightGridBtn").onclick = () => { callUi.spotlightId = null; callUi.stripCollapsed = false; layoutCall(); };
+  if ($("stripCollapseBtn")) $("stripCollapseBtn").onclick = () => { callUi.stripCollapsed = true; layoutCall(); };
+  if ($("stripPill")) $("stripPill").onclick = () => { callUi.stripCollapsed = false; layoutCall(); };
+  if ($("hiddenTilesPill")) $("hiddenTilesPill").onclick = () => { callUi.hiddenIds.clear(); layoutCall(); };
+
+  if ($("vids")) $("vids").onclick = (e) => {
+    const box = $("videoOverlay");
+    if (!box || box.classList.contains("audio-only")) return;
+    const expandBtn = e.target && e.target.closest(".tile-expand");
+    const hideBtn = e.target && e.target.closest(".tile-hide");
+    const tile = e.target && e.target.closest(".tile");
+    if (!tile) return;
+
+    if (expandBtn) {
+      e.stopPropagation();
+      callUi.spotlightId = tile.dataset.pid;
+      callUi.stripCollapsed = false;
+      callUi.chromeHidden = false;
+      layoutCall();
+      return;
+    }
+    if (hideBtn) {
+      e.stopPropagation();
+      if (box.classList.contains("pip")) {
+        callUi.pipCollapsed = true;
+      } else if (box.classList.contains("grid")) {
+        const visibleTiles = Array.from(document.querySelectorAll("#vids .tile:not(.is-hidden)"));
+        if (visibleTiles.length > 1) callUi.hiddenIds.add(tile.dataset.pid);
+      }
+      layoutCall();
+      return;
+    }
+    if (box.classList.contains("pip")) {
+      const isPipTile = (!callUi.swapped && tile.id === "localTile") || (callUi.swapped && tile.id === "remoteTile");
+      if (isPipTile) {
+        callUi.swapped = !callUi.swapped;
+      } else {
+        callUi.chromeHidden = !callUi.chromeHidden;
+      }
+      layoutCall();
+      return;
+    }
+    if (box.classList.contains("grid")) {
+      callUi.spotlightId = tile.dataset.pid;
+      callUi.stripCollapsed = false;
+      callUi.chromeHidden = false;
+      layoutCall();
+      return;
+    }
+    if (box.classList.contains("spotlight") && tile.classList.contains("is-spotlight")) {
+      callUi.chromeHidden = !callUi.chromeHidden;
+      layoutCall();
     }
   };
   function dialDigit(ch) {
@@ -2028,19 +2434,43 @@
 
   function extraTile(id, name) {
     let tile = document.getElementById("tile-" + id);
+    const labelText = name || "Kontak";
     if (!tile) {
       tile = document.createElement("div");
       tile.className = "tile extra voice";
       tile.id = "tile-" + id;
+      tile.dataset.pid = "extra-" + id;
       const video = document.createElement("video");
       video.autoplay = true;
       video.playsInline = true;
+      const fb = document.createElement("div");
+      fb.className = "tile-fallback";
+      const av = document.createElement("div");
+      av.className = "call-avatar md";
+      fb.appendChild(av);
+      const acts = document.createElement("div");
+      acts.className = "tile-actions";
+      const exp = document.createElement("button");
+      exp.type = "button";
+      exp.className = "tile-btn tile-expand";
+      exp.setAttribute("aria-label", "Agrandi");
+      exp.title = "Agrandi";
+      exp.textContent = "⤢";
+      const hid = document.createElement("button");
+      hid.type = "button";
+      hid.className = "tile-btn tile-hide";
+      hid.setAttribute("aria-label", "Minimize");
+      hid.title = "Minimize";
+      hid.textContent = "−";
+      acts.append(exp, hid);
       const label = document.createElement("div");
       label.className = "tileName";
-      tile.append(video, label);
+      tile.append(video, fb, acts, label);
       $("vids").appendChild(tile);
     }
-    tile.querySelector(".tileName").textContent = name || "Kontak";
+    tile.querySelector(".tileName").textContent = labelText;
+    const avEl = tile.querySelector(".call-avatar");
+    if (avEl) avEl.textContent = callInitials(labelText);
     layoutCall();
     return tile;
   }
@@ -2105,4 +2535,58 @@
     if (!extra.remoteDescription) extra._queue.push(c);
     else extra.addIceCandidate(c).catch(() => {});
   }
+
+  window.__kontakCallUI = {
+    setTitle(title) {
+      if ($("callTitle") && title) $("callTitle").textContent = title;
+      if ($("miniBarName") && title) $("miniBarName").textContent = title;
+      if ($("miniPipName") && title) $("miniPipName").textContent = title;
+    },
+    open(opts = {}) {
+      if ($("videoOverlay")) $("videoOverlay").hidden = false;
+      callUi.minimized = false;
+      callUi.swapped = false;
+      callUi.pipCollapsed = false;
+      callUi.spotlightId = null;
+      callUi.stripCollapsed = false;
+      callUi.hiddenIds.clear();
+      callUi.chromeHidden = false;
+      if (opts.name) setCallName(opts.name);
+      if (opts.status && $("callStat")) $("callStat").textContent = opts.status;
+      if (typeof opts.seconds === "number") startCallTimer(opts.seconds);
+      layoutCall();
+    },
+    setStream(target, stream) {
+      if (target === "remote") attachVideo("remoteVid", stream);
+      else if (target === "local") attachVideo("localVid", stream);
+      layoutCall();
+    },
+    addParticipant(id, name, stream) {
+      const tile = extraTile(id, name);
+      if (stream) {
+        const v = tile.querySelector("video");
+        v.srcObject = stream;
+        v.play().catch(() => {});
+      }
+      layoutCall();
+      return tile;
+    },
+    clearParticipants() {
+      document.querySelectorAll("#vids .tile.extra").forEach((el) => el.remove());
+      layoutCall();
+    },
+    layout: layoutCall,
+    minimize: minimizeCall,
+    restore: restoreCall,
+    end: () => endCall(false),
+    getState: () => ({
+      minimized: callUi.minimized,
+      swapped: callUi.swapped,
+      pipCollapsed: callUi.pipCollapsed,
+      spotlightId: callUi.spotlightId,
+      stripCollapsed: callUi.stripCollapsed,
+      hiddenIds: Array.from(callUi.hiddenIds),
+      chromeHidden: callUi.chromeHidden
+    })
+  };
 })();

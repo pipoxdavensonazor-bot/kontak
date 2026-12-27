@@ -4,11 +4,11 @@ import worker, { iceServersFor } from "../src/worker.js";
 import { call, connect, register, ORIGIN } from "./helpers.js";
 
 describe("HTTP endpoints", () => {
-  it("serves the app shell with build v31", async () => {
+  it("serves the app shell with build v32", async () => {
     const res = await call("/");
     expect(res.status).toBe(200);
     const app = await (await call("/app.js")).text();
-    expect(app).toContain('BUILD = "v31"');
+    expect(app).toContain('BUILD = "v32"');
     expect(app).toContain('console.info("Kontak"');
     expect(app).not.toContain('" · " + BUILD');
   });
@@ -16,10 +16,10 @@ describe("HTTP endpoints", () => {
   it("exposes the build on /version only, not in the UI", async () => {
     const res = await call("/version");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ build: "v31" });
+    expect(await res.json()).toEqual({ build: "v32" });
     const html = await (await call("/")).text();
     expect(html).not.toContain("Dekonekte");
-    expect(html).not.toContain(" · v31");
+    expect(html).not.toContain(" · v32");
     expect(html).not.toContain("BUILD");
     expect(html).not.toContain("Mòd SAT");
     expect(html).not.toContain("Mode SAT");
@@ -84,9 +84,9 @@ describe("HTTP endpoints", () => {
 });
 
 describe("service worker", () => {
-  it("uses cache v31 and never caches /media or /verify", async () => {
+  it("uses cache v32 and never caches /media or /verify", async () => {
     const sw = await (await call("/sw.js")).text();
-    expect(sw).toContain('"kontak-v31"');
+    expect(sw).toContain('"kontak-v32"');
     expect(sw).toContain('url.pathname.startsWith("/media")');
     expect(sw).toContain('url.pathname.startsWith("/verify")');
   });
@@ -180,5 +180,35 @@ describe("v31 UX: invite link, search, open graph", () => {
     expect(html).toContain("Aktive sonri");
     expect(html).toContain('id="quickPhone"');
     expect(html.indexOf('id="installBanner"')).toBeGreaterThan(html.indexOf('id="regForm"'));
+  });
+});
+
+describe("v32 call UI: WhatsApp-style audio/video, minimize, spotlight", () => {
+  it("serves full-screen call top bar, audio stage, minimize bars, spotlight strip and icon controls", async () => {
+    const html = await (await call("/")).text();
+    for (const id of [
+      'id="callTopBar"',
+      'id="callMinBtn"',
+      'id="callTimer"',
+      'id="audioStage"',
+      'id="audioGroupList"',
+      'id="callMiniBar"',
+      'id="callMiniPip"',
+      'id="pipPill"',
+      'id="spotlightGridBtn"',
+      'id="stripWrap"',
+      'id="stripCollapseBtn"',
+      'id="stripPill"',
+      'id="hiddenTilesPill"',
+      'id="flipCamBtn"'
+    ]) {
+      expect(html, id).toContain(id);
+    }
+    const css = await (await call("/styles.css")).text();
+    expect(css).toContain("height:100dvh");
+    expect(css).toContain("#videoOverlay.spotlight");
+    expect(css).toContain("#videoOverlay.pip.swapped");
+    expect(css).toContain("#callMiniBar");
+    expect(css).toContain("#callMiniPip");
   });
 });
