@@ -4,22 +4,23 @@ import worker, { iceServersFor } from "../src/worker.js";
 import { call, connect, register, ORIGIN } from "./helpers.js";
 
 describe("HTTP endpoints", () => {
-  it("serves the app shell with build v32", async () => {
+  it("serves the app shell with build v33", async () => {
     const res = await call("/");
     expect(res.status).toBe(200);
     const app = await (await call("/app.js")).text();
-    expect(app).toContain('BUILD = "v32"');
+    expect(app).toContain('BUILD = "v33"');
     expect(app).toContain('console.info("Kontak"');
     expect(app).not.toContain('" · " + BUILD');
+    expect(app).toContain('localStorage.getItem("kontak_sat") !== "0"');
   });
 
   it("exposes the build on /version only, not in the UI", async () => {
     const res = await call("/version");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ build: "v32" });
+    expect(await res.json()).toEqual({ build: "v33" });
     const html = await (await call("/")).text();
     expect(html).not.toContain("Dekonekte");
-    expect(html).not.toContain(" · v32");
+    expect(html).not.toContain(" · v33");
     expect(html).not.toContain("BUILD");
     expect(html).not.toContain("Mòd SAT");
     expect(html).not.toContain("Mode SAT");
@@ -28,6 +29,10 @@ describe("HTTP endpoints", () => {
     expect(html).not.toContain('class="pills"');
     expect(html).toContain('id="menuBtn"');
     expect(html).toContain('id="connBar"');
+    expect(html).toContain('id="settingsModal"');
+    expect(html).toContain('id="setSat"');
+    expect(html).toContain('id="tab-status"');
+    expect(html).toContain('id="statusViewer"');
     expect(html).toContain('<span class="wordmark">Kon<span>tak</span></span>');
     expect(html).not.toContain("Kon tak");
     expect(html).not.toContain("Kon<span> tak");
@@ -84,9 +89,9 @@ describe("HTTP endpoints", () => {
 });
 
 describe("service worker", () => {
-  it("uses cache v32 and never caches /media or /verify", async () => {
+  it("uses cache v33 and never caches /media or /verify", async () => {
     const sw = await (await call("/sw.js")).text();
-    expect(sw).toContain('"kontak-v32"');
+    expect(sw).toContain('"kontak-v33"');
     expect(sw).toContain('url.pathname.startsWith("/media")');
     expect(sw).toContain('url.pathname.startsWith("/verify")');
   });
@@ -183,7 +188,7 @@ describe("v31 UX: invite link, search, open graph", () => {
   });
 });
 
-describe("v32 call UI: WhatsApp-style audio/video, minimize, spotlight", () => {
+describe("v33 call UI: WhatsApp-style audio/video, minimize, spotlight", () => {
   it("serves full-screen call top bar, audio stage, minimize bars, spotlight strip and icon controls", async () => {
     const html = await (await call("/")).text();
     for (const id of [

@@ -1,9 +1,9 @@
-const CACHE = "kontak-v32";
+const CACHE = "kontak-v33";
 const PRECACHE = [
   "/",
   "/index.html",
-  "/styles.css?v=32",
-  "/app.js?v=32",
+  "/styles.css?v=33",
+  "/app.js?v=33",
   "/manifest.json",
   "/logo.svg",
   "/favicon.svg",
@@ -36,7 +36,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname === "/ws") return;
   // Private / dynamic endpoints are never cached by the service worker.
-  if (url.pathname.startsWith("/media") || url.pathname.startsWith("/verify") || url.pathname === "/turn" || url.pathname === "/vapid" || url.pathname === "/version") return;
+  if (url.pathname.startsWith("/media") || url.pathname.startsWith("/statuses") || url.pathname.startsWith("/verify") || url.pathname === "/turn" || url.pathname === "/vapid" || url.pathname === "/version") return;
 
   event.respondWith((async () => {
     try {

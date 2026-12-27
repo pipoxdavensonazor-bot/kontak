@@ -25,19 +25,14 @@
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="styles.css?v=32">
+<link rel="stylesheet" href="styles.css?v=33">
 </head>
 <body>
 <div id="topbar" class="logged-out">
   <div id="logo"><img class="brand-mark" src="logo.svg" width="28" height="28" alt=""><span class="wordmark">Kon<span>tak</span></span></div>
   <div class="sp"></div>
-  <button id="menuBtn" class="ghost" type="button" hidden aria-haspopup="true" aria-expanded="false" aria-controls="menuPanel">Paramèt</button>
+  <button id="menuBtn" class="ghost" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="settingsModal">Paramèt</button>
   <button id="logoutBtn" class="ghost" type="button" hidden>Soti</button>
-  <div id="menuPanel" hidden>
-    <button id="satBtn" class="ghost" type="button">Rezo fèb: OFF</button>
-    <button id="langBtn" class="ghost" type="button">Lang: Kreyòl / Français</button>
-    <button id="contrastBtn" class="ghost" type="button">Gwosè tèks</button>
-  </div>
 </div>
 <div id="connBar" hidden></div>
 <div id="app">
@@ -91,6 +86,7 @@
   <div id="mainView" hidden>
     <nav id="nav">
       <button type="button" data-tab="msgs" class="on">Mesaj</button>
+      <button type="button" data-tab="status">Estati<span id="statusDot" class="nav-dot" hidden aria-label="Estati ki poko wè"></span></button>
       <button type="button" data-tab="people">Kontak</button>
       <button type="button" data-tab="calls">Apèl</button>
       <button type="button" data-tab="me">Mwen</button>
@@ -158,6 +154,31 @@
         </div>
       </div>
     </div>
+    </div>
+    <div id="tab-status" hidden>
+      <div class="card status-mine-card">
+        <div class="row">
+          <div id="myStatusAvatar" class="avatar status-ring"></div>
+          <div class="grow">
+            <b>Estati mwen</b>
+            <div id="myStatusSub" class="small">Pataje tèks, foto oswa videyo pou 24 èdtan</div>
+          </div>
+          <button id="statusRefreshBtn" class="ghost icon-sm" type="button" title="Rafrechi" aria-label="Rafrechi estati">↻</button>
+        </div>
+        <div class="status-create-row">
+          <button id="statusNewTextBtn" class="status-create-btn" type="button"><span class="sc-ic">✏️</span><span>Tèks</span></button>
+          <button id="statusNewPhotoBtn" class="status-create-btn" type="button"><span class="sc-ic">📷</span><span>Foto</span></button>
+          <button id="statusNewVideoBtn" class="status-create-btn" type="button"><span class="sc-ic">🎬</span><span>Videyo</span></button>
+        </div>
+        <div id="myStatusList"></div>
+      </div>
+      <div class="card">
+        <div class="row" style="margin-bottom:6px">
+          <b class="grow">Estati resan</b>
+          <span id="statusCountBadge" class="small"></span>
+        </div>
+        <div id="otherStatusList"></div>
+      </div>
     </div>
     <div id="tab-people" hidden>
       <div class="card">
@@ -241,9 +262,10 @@
       <div class="card">
         <b>Paramèt</b>
         <div class="row" style="margin-top:10px;flex-wrap:wrap">
+          <button id="openSettingsMe" type="button">Tout paramèt</button>
           <button id="notifyBtn" class="ghost" type="button">Notifikasyon</button>
           <button id="iosOpen" class="ghost" type="button">iPhone</button>
-          <button id="inviteBtn" type="button">Envite yon zanmi</button>
+          <button id="inviteBtn" class="ghost" type="button">Envite yon zanmi</button>
         </div>
       </div>
     </div>
@@ -432,9 +454,208 @@
   </div>
   <button id="inviteClose" class="ghost" type="button" style="margin-top:10px;width:100%">Fèmen</button>
 </div>
+
+<div id="settingsModal" class="sheet-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h3 id="settingsTitle">Paramèt</h3>
+      <button id="settingsClose" class="ghost icon-sm" type="button" aria-label="Fèmen">×</button>
+    </div>
+    <div class="sheet-body">
+      <section class="set-sec">
+        <div class="set-sec-title">Rezo ak done</div>
+        <label class="set-row" for="setSat">
+          <div class="set-info">
+            <b>Mòd rezo fèb</b>
+            <span class="small">Ekonomize done pou apèl ak medya</span>
+          </div>
+          <input id="setSat" class="sw-input" type="checkbox" checked>
+        </label>
+        <label class="set-row" for="setAutoMedia">
+          <div class="set-info">
+            <b>Telechaje medya otomatikman</b>
+            <span class="small">Ouvri foto yo otomatikman nan mesaj yo</span>
+          </div>
+          <input id="setAutoMedia" class="sw-input" type="checkbox">
+        </label>
+      </section>
+
+      <section class="set-sec">
+        <div class="set-sec-title">Afichaj</div>
+        <label class="set-row" for="setHc">
+          <div class="set-info">
+            <b>Gwo kontras</b>
+            <span class="small">Tèks ak koulè pi klè pou lekti fasil</span>
+          </div>
+          <input id="setHc" class="sw-input" type="checkbox">
+        </label>
+        <div class="set-row">
+          <div class="set-info">
+            <b>Lang aplikasyon an</b>
+            <span class="small">Kreyòl ayisyen oswa Français</span>
+          </div>
+          <button id="langBtn" class="ghost" type="button">Kreyòl / Français</button>
+        </div>
+      </section>
+
+      <section class="set-sec">
+        <div class="set-sec-title">Notifikasyon ak son</div>
+        <label class="set-row" for="setSound">
+          <div class="set-info">
+            <b>Son mesaj</b>
+            <span class="small">Jwe yon ti son lè nouvo mesaj rive</span>
+          </div>
+          <input id="setSound" class="sw-input" type="checkbox" checked>
+        </label>
+        <label class="set-row" for="setVibrate">
+          <div class="set-info">
+            <b>Vibrasyon</b>
+            <span class="small">Vibre pou nouvo mesaj ak apèl</span>
+          </div>
+          <input id="setVibrate" class="sw-input" type="checkbox" checked>
+        </label>
+        <div class="set-row">
+          <div class="set-info">
+            <b>Notifikasyon ak sonri</b>
+            <span class="small">Resevwa alèt menm lè Kontak fèmen</span>
+          </div>
+          <button id="setNotifBtn" class="ghost" type="button">Aktive</button>
+        </div>
+      </section>
+
+      <section class="set-sec">
+        <div class="set-sec-title">Estati (Piblikasyon)</div>
+        <div class="set-row set-col">
+          <div class="set-info">
+            <b>Kiyès ki ka wè estati mwen pa defo</b>
+          </div>
+          <select id="setStatusVis" aria-label="Vizibilite estati pa defo">
+            <option value="all">Tout moun sou Kontak</option>
+            <option value="contacts">Kontak mwen sèlman</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="set-sec">
+        <div class="set-sec-title">Kont ak aplikasyon</div>
+        <div class="set-actions">
+          <button id="setProfileBtn" class="ghost" type="button">Pwofil mwen</button>
+          <button id="setInviteBtn" class="ghost" type="button">Envite yon zanmi</button>
+          <button id="setClearCacheBtn" class="ghost" type="button">Mizajou / Vide kach</button>
+          <button id="setLogoutBtn" class="danger" type="button">Soti</button>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="statusTextModal" class="sheet-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="statusTextTitle">
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h3 id="statusTextTitle">Nouvo estati tèks</h3>
+      <button id="statusTextClose" class="ghost icon-sm" type="button" aria-label="Fèmen">×</button>
+    </div>
+    <div class="sheet-body">
+      <div id="statusTextPreview" class="st-text-preview" style="background:#0C1C36">
+        <textarea id="statusTextInput" maxlength="500" rows="5" placeholder="Ekri sa w vle pataje…"></textarea>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:8px">
+        <div id="statusColorRow" class="st-colors" role="radiogroup" aria-label="Koulè fon">
+          <button type="button" class="st-swatch on" data-color="#0C1C36" style="background:#0C1C36" aria-label="Marin Kontak"></button>
+          <button type="button" class="st-swatch" data-color="#1EBB62" style="background:#1EBB62" aria-label="Vè Kontak"></button>
+          <button type="button" class="st-swatch" data-color="#7C3AED" style="background:#7C3AED" aria-label="Vyolèt"></button>
+          <button type="button" class="st-swatch" data-color="#DC2626" style="background:#DC2626" aria-label="Wouj"></button>
+          <button type="button" class="st-swatch" data-color="#D97706" style="background:#D97706" aria-label="Oranj"></button>
+          <button type="button" class="st-swatch" data-color="#0284C7" style="background:#0284C7" aria-label="Ble"></button>
+        </div>
+        <span id="statusTextCount" class="small">0 / 500</span>
+      </div>
+      <label for="statusTextVis">Vizibilite</label>
+      <select id="statusTextVis">
+        <option value="all">Tout moun sou Kontak</option>
+        <option value="contacts">Kontak mwen sèlman</option>
+      </select>
+      <div class="row" style="margin-top:12px">
+        <button id="statusTextCancel" class="ghost" type="button">Anile</button>
+        <button id="statusTextPublish" class="grow" type="button">Pibliye</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="statusMediaModal" class="sheet-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="statusMediaTitle">
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h3 id="statusMediaTitle">Nouvo estati foto</h3>
+      <button id="statusMediaClose" class="ghost icon-sm" type="button" aria-label="Fèmen">×</button>
+    </div>
+    <div class="sheet-body">
+      <input id="statusMediaInput" type="file" accept="image/*" hidden>
+      <div id="statusMediaDrop" class="st-media-drop">
+        <button id="statusMediaPickBtn" class="ghost" type="button">Chwazi yon fichye</button>
+        <div id="statusMediaHint" class="small" style="margin-top:6px">Foto (konprese otomatikman sou rezo fèb)</div>
+      </div>
+      <div id="statusMediaPreviewWrap" class="st-media-preview" hidden>
+        <img id="statusMediaImg" alt="Apèsi foto" hidden>
+        <video id="statusMediaVid" playsinline controls muted hidden></video>
+        <div class="row" style="margin-top:6px;justify-content:space-between">
+          <span id="statusMediaMeta" class="small"></span>
+          <button id="statusMediaChangeBtn" class="ghost" type="button">Chanje</button>
+        </div>
+      </div>
+      <label for="statusMediaCaption">Lejann (opsyonèl)</label>
+      <input id="statusMediaCaption" maxlength="500" placeholder="Ajoute yon ti tèks…">
+      <label for="statusMediaVis">Vizibilite</label>
+      <select id="statusMediaVis">
+        <option value="all">Tout moun sou Kontak</option>
+        <option value="contacts">Kontak mwen sèlman</option>
+      </select>
+      <div id="statusUploadWrap" class="st-prog-wrap" hidden>
+        <div class="st-prog-bar"><div id="statusUploadFill" class="st-prog-fill"></div></div>
+        <span id="statusUploadPct" class="small">0%</span>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="statusMediaCancel" class="ghost" type="button">Anile</button>
+        <button id="statusMediaPublish" class="grow" type="button" disabled>Pibliye</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="statusViewer" hidden role="dialog" aria-modal="true" aria-label="Lektè estati">
+  <div id="svBars" class="sv-bars"></div>
+  <div class="sv-head">
+    <div id="svAvatar" class="avatar"></div>
+    <div class="sv-meta grow">
+      <b id="svAuthor">—</b>
+      <div id="svTime" class="small">—</div>
+    </div>
+    <button id="svClose" class="sv-icon-btn" type="button" aria-label="Fèmen">×</button>
+  </div>
+  <div id="svStage" class="sv-stage">
+    <div id="svPrevZone" class="sv-nav-zone sv-prev-zone" aria-hidden="true"></div>
+    <div id="svNextZone" class="sv-nav-zone sv-next-zone" aria-hidden="true"></div>
+    <button id="svPrevBtn" class="sv-arrow sv-arrow-prev" type="button" aria-label="Estati anvan">‹</button>
+    <button id="svNextBtn" class="sv-arrow sv-arrow-next" type="button" aria-label="Estati apre">›</button>
+    <div id="svContent" class="sv-content"></div>
+  </div>
+  <div id="svCaption" class="sv-caption" hidden></div>
+  <div id="svOwnBar" class="sv-own-bar" hidden>
+    <button id="svViewsBtn" class="sv-views-btn" type="button">👁 <span id="svViewsCount">0</span></button>
+    <button id="svDeleteBtn" class="danger" type="button">Efase</button>
+  </div>
+  <div id="svViewersPanel" class="sv-viewers-panel" hidden>
+    <div class="row" style="margin-bottom:8px">
+      <b class="grow">Moun ki wè estati sa a</b>
+      <button id="svViewersClose" class="ghost icon-sm" type="button" aria-label="Fèmen">×</button>
+    </div>
+    <div id="svViewersList"></div>
+  </div>
+</div>
+
 <div id="toast" hidden></div>
 
-<script src="app.js?v=32"></script>
+<script src="app.js?v=33"></script>
 <script>
 (function () {
   const banner = document.getElementById("installBanner");
@@ -477,7 +698,7 @@
   paint();
 })();
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js?v=32");
+  navigator.serviceWorker.register("/sw.js?v=33");
 }
 </script>
 </body>
