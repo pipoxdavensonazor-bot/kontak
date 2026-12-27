@@ -25,7 +25,7 @@
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="styles.css?v=31">
+<link rel="stylesheet" href="styles.css?v=32">
 </head>
 <body>
 <div id="topbar" class="logged-out">
@@ -262,23 +262,120 @@
   </div>
 </div>
 
+<div id="callMiniBar" hidden role="region" aria-label="Apèl odyo an kou">
+  <button id="miniBarExpand" class="mini-bar-main" type="button">
+    <span class="mini-live-dot" aria-hidden="true"></span>
+    <span class="mini-bar-info">
+      <b id="miniBarName">Kontak</b>
+      <span id="miniBarTime">00:00</span>
+    </span>
+    <span class="mini-bar-hint">Retounen</span>
+  </button>
+  <button id="miniMuteBtn" class="mini-icon-btn" type="button" aria-label="Koupe mikwo" title="Mikwo">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+  </button>
+  <button id="miniHangBtn" class="mini-icon-btn danger" type="button" aria-label="Koupe apèl" title="Koupe apèl">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+  </button>
+</div>
+
+<div id="callMiniPip" hidden role="region" aria-label="Apèl videyo minimize">
+  <video id="miniVid" autoplay playsinline muted></video>
+  <div class="mini-pip-fallback" id="miniPipFallback">
+    <div class="call-avatar sm" id="miniPipAvatar">K</div>
+  </div>
+  <div class="mini-pip-top">
+    <span class="mini-pip-badge"><span class="mini-live-dot"></span><span id="miniPipTime">00:00</span></span>
+    <button id="miniPipExpand" class="mini-pip-btn" type="button" aria-label="Agrandi apèl la" title="Agrandi">⤢</button>
+  </div>
+  <div class="mini-pip-bottom">
+    <span id="miniPipName" class="mini-pip-name">Kontak</span>
+    <button id="miniPipHang" class="mini-pip-btn danger" type="button" aria-label="Koupe apèl" title="Koupe apèl">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+    </button>
+  </div>
+</div>
+
 <div id="videoOverlay" class="pip" hidden>
+  <div id="callTopBar">
+    <button id="callMinBtn" class="call-top-btn" type="button" aria-label="Minimize apèl la" title="Minimize apèl la">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div id="callHeaderInfo">
+      <div id="callTitle">Kontak</div>
+      <div id="callMeta">
+        <span id="callStat">Ap rele…</span>
+        <span id="callTimer" hidden>00:00</span>
+      </div>
+    </div>
+    <button id="addBtn" class="call-top-btn" type="button" aria-label="Ajoute yon moun" title="Ajoute yon moun">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+    </button>
+  </div>
+
+  <div id="audioStage" hidden>
+    <div class="audio-avatar-wrap">
+      <span class="audio-ring r1" aria-hidden="true"></span>
+      <span class="audio-ring r2" aria-hidden="true"></span>
+      <div class="call-avatar lg" id="audioAvatar">K</div>
+    </div>
+    <div id="audioPeerName">Kontak</div>
+    <div id="audioPeerSub">Apèl odyo Kontak</div>
+    <div id="audioGroupList" hidden></div>
+  </div>
+
   <div id="vids">
-    <div class="tile main" id="remoteTile">
+    <div class="tile main" id="remoteTile" data-pid="remote">
       <video id="remoteVid" autoplay playsinline></video>
+      <div class="tile-fallback"><div class="call-avatar md" id="remoteAvatar">K</div></div>
+      <div class="tile-actions">
+        <button class="tile-btn tile-expand" type="button" aria-label="Agrandi" title="Agrandi">⤢</button>
+        <button class="tile-btn tile-hide" type="button" aria-label="Minimize" title="Minimize">−</button>
+      </div>
       <div class="tileName" id="remoteName">Kontak</div>
     </div>
-    <div class="tile self" id="localTile">
+    <div class="tile self" id="localTile" data-pid="local">
       <video id="localVid" autoplay playsinline muted></video>
+      <div class="tile-fallback"><div class="call-avatar md" id="localAvatar">O</div></div>
+      <div class="tile-actions">
+        <button class="tile-btn tile-expand" type="button" aria-label="Agrandi" title="Agrandi">⤢</button>
+        <button class="tile-btn tile-hide" id="pipMinBtn" type="button" aria-label="Minimize" title="Minimize">−</button>
+      </div>
+      <div class="tileName" id="localName">Ou</div>
     </div>
   </div>
-  <div id="callStat" class="small">Apèl…</div>
-  <div id="callControls">
-    <button id="muteBtn" class="ghost" type="button">Mikwo</button>
-    <button id="camBtn" class="ghost" type="button">Kamera</button>
-    <button id="shareBtn" class="ghost" type="button">Ekran</button>
-    <button id="addBtn" class="ghost" type="button">Ajoute</button>
-    <button id="hangBtn" class="danger" type="button">Koupe apèl</button>
+
+  <button id="spotlightGridBtn" class="call-pill-btn" type="button" hidden>⊞ Griy</button>
+  <button id="pipPill" class="call-pill-btn" type="button" hidden>Ou ⤢</button>
+  <button id="hiddenTilesPill" class="call-pill-btn" type="button" hidden>Moun kache (0) ▴</button>
+
+  <div id="stripWrap" hidden>
+    <div id="stripHead">
+      <span id="stripLabel">Lòt patisipan</span>
+      <button id="stripCollapseBtn" class="strip-min-btn" type="button" aria-label="Minimize patisipan yo" title="Minimize">− Kache</button>
+    </div>
+    <div id="stripTrack"></div>
+  </div>
+  <button id="stripPill" class="call-pill-btn" type="button" hidden>Lòt moun ▴</button>
+
+  <div id="callControls" role="toolbar" aria-label="Kontwòl apèl">
+    <button id="camBtn" class="call-ctrl-btn" type="button" aria-label="Kamera" title="Kamera">
+      <svg class="ic-on" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+      <svg class="ic-off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+    </button>
+    <button id="flipCamBtn" class="call-ctrl-btn" type="button" aria-label="Chanje kamera" title="Chanje kamera">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><path d="M9 13a3 3 0 0 1 5.2-2l.8.8"/><path d="M15 13a3 3 0 0 1-5.2 2l-.8-.8"/></svg>
+    </button>
+    <button id="shareBtn" class="call-ctrl-btn" type="button" aria-label="Pataje ekran" title="Pataje ekran">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+    </button>
+    <button id="muteBtn" class="call-ctrl-btn" type="button" aria-label="Mikwo" title="Mikwo">
+      <svg class="ic-on" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+      <svg class="ic-off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+    </button>
+    <button id="hangBtn" class="call-ctrl-btn danger" type="button" aria-label="Koupe apèl" title="Koupe apèl">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+    </button>
   </div>
 </div>
 
@@ -337,7 +434,7 @@
 </div>
 <div id="toast" hidden></div>
 
-<script src="app.js?v=31"></script>
+<script src="app.js?v=32"></script>
 <script>
 (function () {
   const banner = document.getElementById("installBanner");
@@ -380,7 +477,7 @@
   paint();
 })();
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js?v=31");
+  navigator.serviceWorker.register("/sw.js?v=32");
 }
 </script>
 </body>
