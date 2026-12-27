@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const BUILD = "v30";
+  const BUILD = "v31";
   try { console.info("Kontak", BUILD); } catch {}
   const $ = (id) => document.getElementById(id);
   const STR = {
@@ -102,7 +102,7 @@
     $("callBtn").textContent = T("call");
     $("audioBtn").textContent = T("audio");
     $("searchInput").placeholder = T("search");
-    $("langBtn").textContent = lang === "kr" ? "FR" : "KR";
+    $("langBtn").textContent = "Lang: Kreyòl / Français";
   }
 
   function setBar(kind) {
@@ -133,6 +133,9 @@
     $("authView").hidden = false;
     $("mainView").hidden = true;
     $("logoutBtn").hidden = true;
+    if ($("menuBtn")) $("menuBtn").hidden = true;
+    $("topbar").classList.add("logged-out");
+    document.body.classList.remove("logged");
     $("videoOverlay").hidden = true;
     $("incoming").hidden = true;
   }
@@ -144,6 +147,9 @@
     $("authView").hidden = true;
     $("mainView").hidden = false;
     $("logoutBtn").hidden = false;
+    if ($("menuBtn")) $("menuBtn").hidden = false;
+    $("topbar").classList.remove("logged-out");
+    document.body.classList.add("logged");
     toast(T("welcome") + " " + me.name + "!");
     paintMe();
     maybeShowVerify();
@@ -178,6 +184,11 @@
       }
       afterAuth();
     } else if (o.type === "error") {
+      if (pendingWrite) {
+        pendingWrite = false;
+        if ($("quickHint")) $("quickHint").textContent = o.error === "no-peer" ? "Nimewo sa a poko gen kont Kontak. Envite l!" : explain(o.error);
+        return;
+      }
       setLoading($("loginBtn"), false);
       setLoading($("regBtn"), false);
       if (o.error === "not-auth") {
@@ -193,6 +204,11 @@
     else if (o.type === "conversations") renderConvs(o.list || []);
     else if (o.type === "conversation") {
       if (o.peer) currentPeer = o.peer;
+      if (pendingWrite) {
+        pendingWrite = false;
+        if ($("quickPhone")) $("quickPhone").value = "";
+        showTab("msgs");
+      }
       openChat(o.id);
       if (pendingDial) {
         const audioOnly = pendingDial === "audio";
@@ -386,17 +402,64 @@
     };
     img.src = url;
   };
-  $("inviteBtn").onclick = async () => {
-    const link = location.origin + "/";
-    const text = "Vin pale sou Kontak: " + link;
+  // v31: one fixed invite link, sent exactly once (no separate url field).
+  const INVITE_LINK = "https://kontak.klirline.com/";
+  const INVITE_TEXT = "Vin pale sou Kontak 👉 " + INVITE_LINK;
+  async function copyInvite() {
     try {
-      if (navigator.share) await navigator.share({ title: "Kontak", text, url: link });
-      else throw new Error("no-share");
-    } catch {
-      try { await navigator.clipboard.writeText(text); } catch {}
+      await navigator.clipboard.writeText(INVITE_TEXT);
       toast("Lyen kopye");
+    } catch {
+      toast("Kopye lyen an: " + INVITE_LINK);
     }
+  }
+  async function shareInvite() {
+    if (!navigator.share) { await copyInvite(); return; }
+    try {
+      await navigator.share({ title: "Kontak", text: INVITE_TEXT });
+    } catch (err) {
+      if (err && err.name === "AbortError") return; // user closed the share sheet
+      await copyInvite();
+    }
+  }
+  function openInvite() {
+    const modal = $("inviteModal");
+    if (!modal) { shareInvite(); return; }
+    if ($("inviteWa")) $("inviteWa").href = "https://wa.me/?text=" + encodeURIComponent(INVITE_TEXT);
+    if ($("inviteSms")) $("inviteSms").href = "sms:?body=" + encodeURIComponent(INVITE_TEXT);
+
+    modal.hidden = false;
+  }
+  function closeInvite() { if ($("inviteModal")) $("inviteModal").hidden = true; }
+  ["inviteBtn", "invitePeopleBtn"].forEach((id) => { if ($(id)) $(id).onclick = openInvite; });
+  if ($("inviteShare")) $("inviteShare").onclick = () => { closeInvite(); shareInvite(); };
+  if ($("inviteCopy")) $("inviteCopy").onclick = () => { closeInvite(); copyInvite(); };
+  ["inviteWa", "inviteSms"].forEach((id) => { if ($(id)) $(id).onclick = closeInvite; });
+  if ($("inviteClose")) $("inviteClose").onclick = closeInvite;
+  if ($("newChatBtn")) $("newChatBtn").onclick = () => {
+    closeChat();
+    showTab("people");
+    if ($("quickPhone")) $("quickPhone").focus();
   };
+
+  // Start a chat by phone number from the Kontak tab (works on every device).
+  let pendingWrite = false;
+  function quickWrite() {
+    const raw = digits($("quickPhone") && $("quickPhone").value);
+    const hint = $("quickHint");
+    if (!raw) { if (hint) hint.textContent = "Antre yon nimewo telefòn."; return; }
+    let phone = raw;
+    const cc = ($("quickCc") && $("quickCc").value) || "509";
+    if (!raw.startsWith(cc) || raw.length <= cc.length + 6) phone = cc + raw.replace(/^0+/, "");
+    if (phone.length < 8 || phone.length > 15) { if (hint) hint.textContent = "Nimewo a pa bon."; return; }
+    if (me && digits(me.phone) === phone) { if (hint) hint.textContent = "Se nimewo pa w."; return; }
+    if (hint) hint.textContent = "";
+    pendingWrite = true;
+    if (!send({ type: "dial", phone })) { pendingWrite = false; toast("Pa konekte"); }
+  }
+  if ($("quickWrite")) $("quickWrite").onclick = quickWrite;
+  if ($("quickPhone")) $("quickPhone").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); quickWrite(); } };
+
   $("groupBtn").onclick = () => { $("groupModal").hidden = false; };
   $("groupClose").onclick = () => { $("groupModal").hidden = true; };
   $("groupSave").onclick = () => {
@@ -422,6 +485,7 @@
     while (keys.length > 30) delete photos[keys.shift()];
     try { localStorage.setItem("kontak_ph", JSON.stringify(photos)); } catch {}
   }
+  let searchTimer = null;
   $("searchInput").oninput = () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
@@ -507,6 +571,30 @@
     convCache = list || [];
     const el = $("convList");
     el.innerHTML = "";
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-convs";
+      const b = document.createElement("b");
+      b.textContent = "Byenveni sou Kontak!";
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = "Ou poko gen konvèsasyon. Kòmanse yon nouvo konvèsasyon oswa envite yon zanmi.";
+      const row = document.createElement("div");
+      row.className = "row empty-actions";
+      const nb = document.createElement("button");
+      nb.type = "button";
+      nb.textContent = "Nouvo konvèsasyon";
+      nb.onclick = () => { showTab("people"); if ($("quickPhone")) $("quickPhone").focus(); };
+      const ib = document.createElement("button");
+      ib.type = "button";
+      ib.className = "ghost";
+      ib.textContent = "Envite yon zanmi";
+      ib.onclick = openInvite;
+      row.append(nb, ib);
+      empty.append(b, p, row);
+      el.appendChild(empty);
+      return;
+    }
     list.forEach((c) => {
       const d = document.createElement("div");
       d.className = "conv" + (Number(currentConv) === Number(c.id) ? " active" : "");
@@ -528,6 +616,15 @@
       const st = document.createElement("div");
       st.textContent = c.seen ? "vu" : (c.peer && c.peer.online ? "an liy" : "");
       side.append(tm, st);
+      const unread = Number(c.unread) || 0;
+      if (unread > 0 && Number(currentConv) !== Number(c.id)) {
+        const badge = document.createElement("span");
+        badge.className = "unread";
+        badge.textContent = unread > 99 ? "99+" : String(unread);
+        badge.setAttribute("aria-label", unread + " mesaj poko li");
+        side.appendChild(badge);
+        d.classList.add("has-unread");
+      }
       d.append(av, mid, side);
       d.onclick = () => { currentConv = c.id; currentPeer = c.peer; openChat(c.id); };
       el.appendChild(d);
@@ -550,32 +647,46 @@
     send({ type: "getConversations" });
   }
   function closeChat() {
+    currentConv = null;
     $("tab-msgs").classList.remove("in-chat");
     document.body.classList.remove("in-chat");
   }
   $("backBtn").onclick = closeChat;
 
+  function clock(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+  // Time (HH:MM) on every bubble; "voye" / "vu" on my own messages.
+  function decorateMsg(d, m) {
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const t = document.createElement("span");
+    t.className = "mtime";
+    t.textContent = clock(m.at);
+    meta.appendChild(t);
+    if (me && m.from === me.id) {
+      const tick = document.createElement("span");
+      tick.className = "tick";
+      if (m.id) tick.dataset.id = m.id;
+      tick.textContent = (currentPeer && currentPeer.isGroup) ? "voye" : (m.readAt ? "vu" : "voye");
+      meta.appendChild(tick);
+    }
+    d.appendChild(meta);
+    return d;
+  }
+
   function renderMessages(list, convId) {
     if (convId && Number(convId) !== Number(currentConv)) return;
     const el = $("msgs");
     el.innerHTML = "";
-    list.forEach((m) => {
-      const d = msgNode(m);
-      if (me && m.from === me.id) {
-        const tick = document.createElement("div");
-        tick.className = "tick";
-        tick.dataset.id = m.id;
-        tick.textContent = (currentPeer && currentPeer.isGroup) ? "voye" : (m.readAt ? "vu" : "voye");
-        d.appendChild(tick);
-      }
-      el.appendChild(d);
-    });
+    list.forEach((m) => el.appendChild(decorateMsg(msgNode(m), m)));
     el.scrollTop = el.scrollHeight;
   }
 
   function onNewMessage(o) {
     if (Number(o.convId) === Number(currentConv)) {
-      $("msgs").appendChild(msgNode(o.message));
+      $("msgs").appendChild(decorateMsg(msgNode(o.message), o.message));
       $("msgs").scrollTop = $("msgs").scrollHeight;
     }
     send({ type: "getConversations" });

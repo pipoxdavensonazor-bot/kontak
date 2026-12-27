@@ -138,3 +138,64 @@ body.hc .verify-banner{background:#fff}
 
 #verifyEmailInput,#verifyEmailInputBanner{margin-top:6px}
 #verifyEmailCodeInput,#verifyEmailCodeBanner{letter-spacing:.3em;font-variant-numeric:tabular-nums;text-align:center;max-width:140px}
+
+/* ===== v31: layout, invite, unread, message meta ===== */
+html{background:#0C1C36;min-height:100dvh}
+body{background:#0C1C36;min-height:100dvh}
+body.hc{background:#ffffff}
+html:has(body.hc){background:#ffffff}
+body.logged{height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+body.logged #app{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;padding-bottom:0;overflow:hidden}
+body.logged #mainView{flex:1;min-height:0;display:flex;flex-direction:column}
+body.logged #mainView[hidden]{display:none}
+body.logged #topbar{position:relative;flex:none}
+body.logged #nav{position:relative;top:0;flex:none}
+#topbar.logged-out{display:none}
+#tab-msgs{flex:1;min-height:0;display:flex;flex-direction:column}
+#tab-msgs[hidden]{display:none}
+body.logged #mainGrid{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+body.logged #side{min-height:0;overflow:hidden}
+body.logged #chatPane{min-height:0;height:100%;overflow:hidden}
+#chatPane{min-height:0}
+#chatHead{flex:none}
+#typingEl{flex:none}
+#msgs{min-height:0;overscroll-behavior:contain}
+#composer,#recBar{flex:none}
+#tab-people,#tab-calls,#tab-me{overflow:auto;min-height:0}
+#tab-msgs.in-chat #mainGrid{min-height:0;height:100%}
+#tab-msgs.in-chat #chatPane{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
+@media(max-width:700px){
+  body.logged #side{min-height:0}
+  #tab-msgs.in-chat #mainGrid{min-height:0}
+}
+
+/* dial pad: fixed, centered, capped width on desktop */
+#dialModal{position:fixed;left:50%;top:10vh;transform:translateX(-50%);z-index:40;width:min(340px,92vw);margin:0;box-shadow:0 16px 40px rgba(0,0,0,.5)}
+
+/* invite modal */
+#inviteModal{position:fixed;left:50%;top:14vh;transform:translateX(-50%);z-index:46;width:min(400px,92vw);margin:0;box-shadow:0 16px 40px rgba(0,0,0,.5)}
+.invite-link{margin:8px 0 12px;padding:10px 12px;border:1px dashed var(--acc);border-radius:10px;background:#0b1226;font-weight:700;word-break:break-all;text-align:center}
+body.hc .invite-link{background:#fff}
+.invite-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border-radius:10px;padding:9px 12px;font-weight:700;border:1px solid var(--line);color:var(--txt);min-height:42px}
+#inviteWa{background:#1EBB62;border-color:#1EBB62;color:#06230f}
+
+/* install card after the form, discreet */
+#authView .install-card{margin:14px 12px 24px;background:transparent;border-style:dashed}
+#authView .install-card b{font-size:14px}
+#authView .install-card p{font-size:13px}
+
+/* unread badge */
+.unread{display:inline-block;min-width:20px;height:20px;line-height:20px;padding:0 6px;margin-top:4px;border-radius:10px;background:#1EBB62;color:#06230f;font-size:11px;font-weight:800;text-align:center}
+.conv.has-unread .prev{color:var(--txt);font-weight:600}
+.convmeta{display:flex;flex-direction:column;align-items:flex-end}
+
+/* message time + status */
+.msg .meta{display:flex;gap:6px;justify-content:flex-end;align-items:center;margin-top:3px;font-size:10px;opacity:.75;line-height:1}
+.msg .meta .tick{margin-top:0}
+.msg .mtime{font-variant-numeric:tabular-nums}
+
+/* empty conversations */
+.empty-convs{padding:28px 16px;text-align:center}
+.empty-convs b{font-size:18px}
+.empty-convs .empty-actions{justify-content:center;flex-wrap:wrap;margin-top:12px}

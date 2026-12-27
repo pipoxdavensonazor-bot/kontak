@@ -4,11 +4,11 @@ import worker, { iceServersFor } from "../src/worker.js";
 import { call, connect, register, ORIGIN } from "./helpers.js";
 
 describe("HTTP endpoints", () => {
-  it("serves the app shell with build v30", async () => {
+  it("serves the app shell with build v31", async () => {
     const res = await call("/");
     expect(res.status).toBe(200);
     const app = await (await call("/app.js")).text();
-    expect(app).toContain('BUILD = "v30"');
+    expect(app).toContain('BUILD = "v31"');
     expect(app).toContain('console.info("Kontak"');
     expect(app).not.toContain('" · " + BUILD');
   });
@@ -16,10 +16,10 @@ describe("HTTP endpoints", () => {
   it("exposes the build on /version only, not in the UI", async () => {
     const res = await call("/version");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ build: "v30" });
+    expect(await res.json()).toEqual({ build: "v31" });
     const html = await (await call("/")).text();
     expect(html).not.toContain("Dekonekte");
-    expect(html).not.toContain(" · v30");
+    expect(html).not.toContain(" · v31");
     expect(html).not.toContain("BUILD");
     expect(html).not.toContain("Mòd SAT");
     expect(html).not.toContain("Mode SAT");
@@ -84,9 +84,9 @@ describe("HTTP endpoints", () => {
 });
 
 describe("service worker", () => {
-  it("uses cache v30 and never caches /media or /verify", async () => {
+  it("uses cache v31 and never caches /media or /verify", async () => {
     const sw = await (await call("/sw.js")).text();
-    expect(sw).toContain('"kontak-v30"');
+    expect(sw).toContain('"kontak-v31"');
     expect(sw).toContain('url.pathname.startsWith("/media")');
     expect(sw).toContain('url.pathname.startsWith("/verify")');
   });
@@ -139,5 +139,46 @@ describe("brand icons", () => {
     expect(manifest.icons.some((i) => i.src === "icon-192.png" && i.purpose === "any")).toBe(true);
     expect(manifest.icons.some((i) => i.src === "icon-512.png" && i.purpose === "any")).toBe(true);
     expect(manifest.icons.every((i) => i.purpose !== "any maskable")).toBe(true);
+  });
+});
+
+describe("v31 UX: invite link, search, open graph", () => {
+  it("declares the Open Graph and Twitter preview tags", async () => {
+    const html = await (await call("/")).text();
+    expect(html).toContain('property="og:type" content="website"');
+    expect(html).toContain('property="og:url" content="https://kontak.klirline.com/"');
+    expect(html).toContain('property="og:title" content="Kontak — Mesaj ak apèl gratis"');
+    expect(html).toContain('property="og:image" content="https://kontak.klirline.com/icon-512.png"');
+    expect(html).toContain('name="twitter:card" content="summary"');
+  });
+
+  it("shares one fixed invite link exactly once", async () => {
+    const app = await (await call("/app.js")).text();
+    expect(app).toContain('const INVITE_LINK = "https://kontak.klirline.com/"');
+    expect(app).toContain("navigator.share({ title: \"Kontak\", text: INVITE_TEXT })");
+    expect(app).not.toContain("url: link");
+    expect(app).not.toContain("location.origin + \"/\"");
+    expect(app).toContain('err.name === "AbortError"');
+    expect(app).toContain("https://wa.me/?text=");
+    const html = await (await call("/")).text();
+    expect(html).toContain('id="invitePeopleBtn"');
+    expect(html).toContain('id="inviteModal"');
+  });
+
+  it("declares searchTimer so contact search works", async () => {
+    const app = await (await call("/app.js")).text();
+    expect(app).toContain("let searchTimer = null;");
+  });
+
+  it("cleans the login screen and keeps one email verification block", async () => {
+    const html = await (await call("/")).text();
+    expect(html).toContain('id="menuBtn" class="ghost" type="button" hidden');
+    expect(html).not.toContain('id="verifyEmailBanner"');
+    expect(html).toContain('id="verifyEmailCard"');
+    expect(html).not.toContain("pa yon idantite telefòn");
+    expect(html).toContain("Nimewo sa a sèvi pou zanmi w jwenn ou sou Kontak.");
+    expect(html).toContain("Aktive sonri");
+    expect(html).toContain('id="quickPhone"');
+    expect(html.indexOf('id="installBanner"')).toBeGreaterThan(html.indexOf('id="regForm"'));
   });
 });
