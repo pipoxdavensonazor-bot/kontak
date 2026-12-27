@@ -424,6 +424,15 @@ export class KontakRoom extends DurableObject {
       .limit(1)
       .get();
     const seen = !!(last && last.fromId === meId && last.readAt);
+    // v31: unread = messages from others not yet read (read_at is set by markRead
+    // when the conversation is opened, so the badge clears on open).
+    let unread = 0;
+    try {
+      const u = await this.env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM messages WHERE conv_id = ? AND from_id != ? AND (read_at IS NULL OR read_at = 0)"
+      ).bind(c.id, meId).first();
+      unread = Number(u && u.n) || 0;
+    } catch (e) { console.error("unread", e); }
     if (c.isGroup) {
       const ids = await this.memberIds(c);
       return {
@@ -439,7 +448,8 @@ export class KontakRoom extends DurableObject {
         },
         lastAt: c.lastAt,
         lastBody: c.lastBody,
-        seen
+        seen,
+        unread
       };
     }
     const peerId = c.userA === meId ? c.userB : c.userA;
@@ -450,7 +460,8 @@ export class KontakRoom extends DurableObject {
       peer: peer ? this.pub(peer, false, !!(known && known.has(peer.id))) : { id: peerId, name: "?", phone: "", online: false, hasPhoto: 0 },
       lastAt: c.lastAt,
       lastBody: c.lastBody,
-      seen
+      seen,
+      unread
     };
   }
 

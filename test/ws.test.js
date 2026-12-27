@@ -179,3 +179,30 @@ describe("calls", () => {
     a.close(); b.close();
   });
 });
+
+describe("unread counter (v31)", () => {
+  it("counts unread messages from the peer and clears them once the conversation is opened", async () => {
+    const a = await register("Unread A");
+    const b = await register("Unread B");
+    a.send({ type: "getOrCreateConversation", peerId: b.user.id });
+    const conv = await a.next("conversation");
+    a.send({ type: "sendMessage", convId: conv.id, body: "youn", clientId: "u1" });
+    await b.next("new-message");
+    a.send({ type: "sendMessage", convId: conv.id, body: "de", clientId: "u2" });
+    await b.next("new-message");
+
+    let list = await b.request({ type: "getConversations" }, "conversations");
+    let row = list.list.find((c) => Number(c.id) === Number(conv.id));
+    expect(row.unread).toBe(2);
+
+    list = await a.request({ type: "getConversations" }, "conversations");
+    row = list.list.find((c) => Number(c.id) === Number(conv.id));
+    expect(row.unread).toBe(0);
+
+    await b.request({ type: "getMessages", convId: conv.id }, "messages");
+    list = await b.request({ type: "getConversations" }, "conversations");
+    row = list.list.find((c) => Number(c.id) === Number(conv.id));
+    expect(row.unread).toBe(0);
+    a.close(); b.close();
+  });
+});

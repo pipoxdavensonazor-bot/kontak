@@ -1,4 +1,4 @@
-# Kontak v30
+# Kontak v31
 
 Messagerie temps réel et appels audio/vidéo (WebRTC), en créole haïtien.
 Servie par **Cloudflare Workers** : un Worker (`src/worker.js`), un Durable Object
@@ -127,3 +127,11 @@ au démarrage ; tout y est en `IF NOT EXISTS`. `0006_phone_verify.sql` ajoute
 - Sujet : « Kòd verifikasyon Kontak ». Pour envoyer à n'importe quelle adresse, le domaine d'envoi doit être embarqué dans Email Sending (et le plan Workers Paid). Les envois vers les adresses de destination déjà vérifiées d'Email Routing sont gratuits.
 
 Ce n'est pas un chiffrement de bout en bout.
+
+## Invitation, recherche et confort (v31)
+
+- Un seul lien d'invitation fixe `https://kontak.klirline.com/`, avec aperçu Open Graph, bouton **Envite** dans l'onglet Kontak et menu Pataje / Kopye / WhatsApp / SMS.
+- Recherche de contacts réparée (`searchTimer` déclaré).
+- Mise en page `100dvh` : l'en-tête de la conversation reste visible quand on touche le champ de message ; fond uniforme `#0C1C36`.
+- Écran de connexion épuré (un seul logo, Paramèt masqué avant connexion, carte d'installation après le formulaire et adaptée à l'appareil).
+- Heure et statut « voye / vu » en direct, badge vert de messages non lus (calculé depuis `messages.read_at`, sans migration), état vide guidé, chat par numéro depuis l'onglet Kontak.
