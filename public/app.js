@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const BUILD = "v32";
+  const BUILD = "v33";
   try { console.info("Kontak", BUILD); } catch {}
   const $ = (id) => document.getElementById(id);
   const STR = {
@@ -102,7 +102,7 @@
     $("callBtn").textContent = T("call");
     $("audioBtn").textContent = T("audio");
     $("searchInput").placeholder = T("search");
-    $("langBtn").textContent = "Lang: Kreyòl / Français";
+    if ($("langBtn")) $("langBtn").textContent = lang === "fr" ? "Français" : "Kreyòl";
   }
 
   function setBar(kind) {
@@ -161,6 +161,7 @@
     else enablePush();
     send({ type: "getConversations" });
     send({ type: "getCalls" });
+    loadStatuses();
     if (window.__declineCall) {
       window.__declineCall = false;
       send({ type: "dismissCall" });
@@ -292,34 +293,89 @@
   };
   applyLang();
 
+  if (localStorage.getItem("kontak_hc") === "1") document.body.classList.add("hc");
+
   const menuBtn = $("menuBtn");
-  const menuPanel = $("menuPanel");
-  function closeMenu() {
-    if (!menuPanel) return;
-    menuPanel.hidden = true;
+  const settingsModal = $("settingsModal");
+  function syncSettingsUi() {
+    if ($("setSat")) $("setSat").checked = satOn();
+    if ($("setAutoMedia")) $("setAutoMedia").checked = autoMediaOn();
+    if ($("setHc")) $("setHc").checked = document.body.classList.contains("hc");
+    if ($("setSound")) $("setSound").checked = soundOn();
+    if ($("setVibrate")) $("setVibrate").checked = vibrateOn();
+    if ($("setStatusVis")) $("setStatusVis").value = statusVisDefault();
+    if ($("langBtn")) $("langBtn").textContent = lang === "fr" ? "Français" : "Kreyòl";
+  }
+  function openSettings() {
+    if (!settingsModal) return;
+    syncSettingsUi();
+    settingsModal.hidden = false;
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", "true");
+  }
+  function closeSettings() {
+    if (!settingsModal) return;
+    settingsModal.hidden = true;
     if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
   }
-  if (menuBtn && menuPanel) {
-    menuBtn.onclick = (e) => {
-      e.stopPropagation();
-      const open = menuPanel.hidden;
-      menuPanel.hidden = !open;
-      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
-    };
-    menuPanel.addEventListener("click", (e) => e.stopPropagation());
-    document.addEventListener("click", closeMenu);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  if (menuBtn) menuBtn.onclick = () => { if (settingsModal && !settingsModal.hidden) closeSettings(); else openSettings(); };
+  if ($("openSettingsMe")) $("openSettingsMe").onclick = openSettings;
+  if ($("settingsClose")) $("settingsClose").onclick = closeSettings;
+  if (settingsModal) {
+    settingsModal.addEventListener("click", (e) => { if (e.target === settingsModal) closeSettings(); });
   }
-
-  const contrastBtn = $("contrastBtn");
-  if (contrastBtn) {
-    if (localStorage.getItem("kontak_hc") === "1") document.body.classList.add("hc");
-    contrastBtn.onclick = () => {
-      const on = !document.body.classList.contains("hc");
-      document.body.classList.toggle("hc", on);
-      localStorage.setItem("kontak_hc", on ? "1" : "0");
-    };
-  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeSettings();
+      if ($("statusTextModal") && !$("statusTextModal").hidden) $("statusTextModal").hidden = true;
+      if ($("statusMediaModal") && !$("statusMediaModal").hidden) closeMediaComposer();
+      if ($("statusViewer") && !$("statusViewer").hidden) closeStatusViewer();
+    }
+  });
+  if ($("setSat")) $("setSat").onchange = () => {
+    const on = $("setSat").checked;
+    localStorage.setItem("kontak_sat", on ? "1" : "0");
+    if (localStorage.getItem("kontak_auto_media") === null && $("setAutoMedia")) {
+      $("setAutoMedia").checked = !on;
+    }
+    toast(on ? "Mòd rezo fèb aktive" : "Mòd nòmal aktive");
+  };
+  if ($("setAutoMedia")) $("setAutoMedia").onchange = () => {
+    localStorage.setItem("kontak_auto_media", $("setAutoMedia").checked ? "1" : "0");
+  };
+  if ($("setHc")) $("setHc").onchange = () => {
+    const on = $("setHc").checked;
+    document.body.classList.toggle("hc", on);
+    localStorage.setItem("kontak_hc", on ? "1" : "0");
+  };
+  if ($("setSound")) $("setSound").onchange = () => {
+    localStorage.setItem("kontak_sound", $("setSound").checked ? "1" : "0");
+    if ($("setSound").checked) playMsgSound();
+  };
+  if ($("setVibrate")) $("setVibrate").onchange = () => {
+    localStorage.setItem("kontak_vibrate", $("setVibrate").checked ? "1" : "0");
+    if ($("setVibrate").checked) doVibrate(60);
+  };
+  if ($("setNotifBtn")) $("setNotifBtn").onclick = () => enablePush();
+  if ($("setStatusVis")) $("setStatusVis").onchange = () => {
+    localStorage.setItem("kontak_status_vis", $("setStatusVis").value === "contacts" ? "contacts" : "all");
+  };
+  if ($("setProfileBtn")) $("setProfileBtn").onclick = () => { closeSettings(); showTab("me"); };
+  if ($("setInviteBtn")) $("setInviteBtn").onclick = () => { closeSettings(); if ($("inviteBtn")) $("inviteBtn").click(); };
+  if ($("setClearCacheBtn")) $("setClearCacheBtn").onclick = async () => {
+    try {
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      }
+    } catch {}
+    toast("Kach vide, ap rechaje…");
+    setTimeout(() => location.reload(), 300);
+  };
+  if ($("setLogoutBtn")) $("setLogoutBtn").onclick = () => { closeSettings(); if ($("logoutBtn")) $("logoutBtn").click(); };
 
   $("tabLogin").onclick = () => {
     $("loginForm").hidden = false;
@@ -691,6 +747,8 @@
     }
     send({ type: "getConversations" });
     if (me && o.message && o.message.from !== me.id) {
+      playMsgSound();
+      doVibrate(60);
       const looking = document.hasFocus() && !document.hidden && Number(o.convId) === Number(currentConv);
       if (looking) send({ type: "markRead", convId: Number(o.convId) });
       else notify("Kontak", o.message.media ? (o.message.media.kind === "voice" ? "🎤 Not vokal" : "📷 Foto") : "Nouvo mesaj");
@@ -740,7 +798,38 @@
   }
   window.addEventListener("online", flushOutbox);
 
-  function satOn() { return localStorage.getItem("kontak_sat") === "1"; }
+  function satOn() { return localStorage.getItem("kontak_sat") !== "0"; }
+  function autoMediaOn() {
+    const v = localStorage.getItem("kontak_auto_media");
+    return v === null ? !satOn() : v === "1";
+  }
+  function soundOn() { return localStorage.getItem("kontak_sound") !== "0"; }
+  function vibrateOn() { return localStorage.getItem("kontak_vibrate") !== "0"; }
+  function statusVisDefault() { return localStorage.getItem("kontak_status_vis") === "contacts" ? "contacts" : "all"; }
+  function doVibrate(pattern) {
+    if (!vibrateOn()) return;
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch {}
+  }
+  function playMsgSound() {
+    if (!soundOn()) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(880, ctx.currentTime);
+      g.gain.setValueAtTime(0.0001, ctx.currentTime);
+      g.gain.linearRampToValueAtTime(0.08, ctx.currentTime + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.14);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(ctx.currentTime);
+      o.stop(ctx.currentTime + 0.16);
+      setTimeout(() => { try { ctx.close(); } catch {} }, 300);
+    } catch {}
+  }
 
   // ---------- v24: voice notes and photos ----------
   const VOICE_MAX_MS = 120000;
@@ -850,8 +939,8 @@
     btn.className = "photoLoad";
     btn.textContent = "📷 Foto · " + fmtSize(media.size) + " — peze pou wè";
     btn.onclick = load;
-    // Weak-network mode: never download photos automatically.
-    if (satOn()) box.appendChild(btn);
+    // Respect auto-download setting (off by default in low-network mode).
+    if (!autoMediaOn()) box.appendChild(btn);
     else load();
     return box;
   }
@@ -977,13 +1066,7 @@
     } catch (err) { toast((err && err.message) || "Pa ka voye foto a", true); }
   };
 
-  $("satBtn").textContent = satOn() ? "Rezo fèb: ON" : "Rezo fèb: OFF";
-  $("satBtn").onclick = () => {
-    const on = !satOn();
-    localStorage.setItem("kontak_sat", on ? "1" : "0");
-    $("satBtn").textContent = on ? "Rezo fèb: ON" : "Rezo fèb: OFF";
-    toast(on ? "Rezo fèb: odyo limite, videyo koupe si sa pete" : "Mòd nòmal");
-  };
+  syncSettingsUi();
 
   let iceCache = null;
   async function iceServers() {
@@ -1016,7 +1099,16 @@
 
   function mediaConstraints(wantVideo) {
     if (!wantVideo) return { audio: true, video: false };
-    return { audio: true, video: { facingMode: "user" } };
+    if (satOn()) {
+      return {
+        audio: true,
+        video: { facingMode: "user", width: { ideal: 320, max: 480 }, height: { ideal: 240, max: 360 }, frameRate: { ideal: 12, max: 15 } }
+      };
+    }
+    return {
+      audio: true,
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } }
+    };
   }
 
   async function openMedia(wantVideo) {
@@ -1387,8 +1479,8 @@
     try {
       const params = sender.getParameters();
       if (!params.encodings || !params.encodings.length) params.encodings = [{}];
-      params.encodings[0].maxBitrate = satOn() ? 90000 : 200000;
-      params.encodings[0].maxFramerate = satOn() ? 8 : 12;
+      params.encodings[0].maxBitrate = satOn() ? 90000 : 350000;
+      params.encodings[0].maxFramerate = satOn() ? 10 : 24;
       await sender.setParameters(params);
     } catch {}
     const audio = pc.getSenders().find((s) => s.track && s.track.kind === "audio");
@@ -1507,6 +1599,7 @@
     }
     $("incomingFrom").textContent = (o.fromName || "Kontak") + " ap rele ou";
     $("incoming").hidden = false;
+    doVibrate([300, 150, 300]);
     startRing(false);
     systemRing("Apèl Kontak", (o.fromName || "Yon moun") + " ap rele ou");
   }
@@ -2284,12 +2377,13 @@
   });
 
   function showTab(name) {
-    ["msgs", "people", "calls", "me"].forEach((n) => {
+    ["msgs", "status", "people", "calls", "me"].forEach((n) => {
       const panel = $("tab-" + n);
       if (panel) panel.hidden = n !== name;
       const btn = document.querySelector('#nav [data-tab="' + n + '"]');
       if (btn) btn.className = n === name ? "on" : "";
     });
+    if (name === "status") loadStatuses();
     if (name === "calls") send({ type: "getCalls" });
     if (name === "people") renderPeople(peopleCache);
     if (name === "me" && me) {
@@ -2589,4 +2683,558 @@
       chromeHidden: callUi.chromeHidden
     })
   };
+
+  // ---------- v33: Estati (Text, Photo, Video statuses) ----------
+  let statusCache = [];
+  let statusGroups = [];
+  let statusSelectedColor = "#0C1C36";
+  let statusMediaKind = "image";
+  let statusMediaFile = null;
+  let statusMediaPreviewUrl = null;
+  let svGroup = null;
+  let svIndex = 0;
+  let svTimer = null;
+
+  function relTime(ts) {
+    const diff = Math.max(0, Date.now() - Number(ts || 0));
+    const m = Math.floor(diff / 60000);
+    if (m < 1) return "kounye a";
+    if (m < 60) return m + " min";
+    const h = Math.floor(m / 60);
+    return h + " è";
+  }
+
+  function statusAuthHeaders() {
+    return { Authorization: "Bearer " + (localStorage.getItem("kontak_token") || "") };
+  }
+
+  function statusMediaSrc(mediaKey) {
+    const tok = encodeURIComponent(localStorage.getItem("kontak_token") || "");
+    return "/media/" + mediaKey + "?token=" + tok;
+  }
+
+  function updateStatusDot() {
+    const dot = $("statusDot");
+    if (!dot || !me) return;
+    const hasUnseen = statusCache.some((s) => Number(s.user_id) !== Number(me.id) && !s.viewed_by_me);
+    dot.hidden = !hasUnseen;
+  }
+
+  async function loadStatuses() {
+    if (!localStorage.getItem("kontak_token")) return;
+    try {
+      const res = await fetch("/statuses", { headers: statusAuthHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      statusCache = Array.isArray(data.statuses) ? data.statuses : [];
+      renderStatuses();
+    } catch {}
+  }
+
+  function groupStatusesByAuthor(list) {
+    const map = new Map();
+    // Sort oldest -> newest within each author so viewer plays chronologically
+    const asc = list.slice().sort((a, b) => a.created_at - b.created_at);
+    for (const s of asc) {
+      const uid = Number(s.user_id);
+      if (!map.has(uid)) {
+        map.set(uid, {
+          user_id: uid,
+          author_name: s.author_name || "Kontak",
+          author_phone: s.author_phone || "",
+          items: [],
+          latest_at: s.created_at,
+          has_unseen: false
+        });
+      }
+      const g = map.get(uid);
+      g.items.push(s);
+      if (s.created_at > g.latest_at) g.latest_at = s.created_at;
+      if (!s.viewed_by_me) g.has_unseen = true;
+    }
+    return Array.from(map.values()).sort((a, b) => b.latest_at - a.latest_at);
+  }
+
+  function kindLabel(k) {
+    if (k === "video") return "🎬 Videyo";
+    if (k === "image") return "📷 Foto";
+    return "✏️ Tèks";
+  }
+
+  function renderStatuses() {
+    updateStatusDot();
+    const myAv = $("myStatusAvatar");
+    if (myAv && me) fillAvatar(myAv, me);
+    const myListEl = $("myStatusList");
+    const otherListEl = $("otherStatusList");
+    const mySub = $("myStatusSub");
+    const badge = $("statusCountBadge");
+    if (!myListEl || !otherListEl) return;
+
+    const myId = me ? Number(me.id) : -1;
+    const mine = statusCache.filter((s) => Number(s.user_id) === myId);
+    const others = statusCache.filter((s) => Number(s.user_id) !== myId);
+    const myGroup = mine.length ? groupStatusesByAuthor(mine)[0] : null;
+    const otherGroups = groupStatusesByAuthor(others);
+    statusGroups = (myGroup ? [myGroup] : []).concat(otherGroups);
+
+    if (myAv) {
+      myAv.classList.toggle("unseen", !!myGroup);
+      myAv.classList.toggle("seen", false);
+    }
+    if (mySub) {
+      mySub.textContent = myGroup
+        ? (myGroup.items.length + " estati aktif · " + relTime(myGroup.latest_at))
+        : "Pataje tèks, foto oswa videyo pou 24 èdtan";
+    }
+
+    myListEl.innerHTML = "";
+    if (myGroup) {
+      const row = document.createElement("div");
+      row.className = "status-row";
+      row.style.marginTop = "10px";
+      const av = document.createElement("div");
+      av.className = "avatar status-ring unseen";
+      fillAvatar(av, me || { id: myId, name: "Mwen" });
+      const mid = document.createElement("div");
+      mid.className = "grow";
+      const b = document.createElement("b");
+      b.textContent = "Wè estati mwen (" + myGroup.items.length + ")";
+      const sub = document.createElement("div");
+      sub.className = "small";
+      const totalViews = myGroup.items.reduce((acc, s) => acc + (s.view_count || 0), 0);
+      sub.textContent = relTime(myGroup.latest_at) + " · 👁 " + totalViews;
+      mid.append(b, sub);
+      const pill = document.createElement("span");
+      pill.className = "status-badge";
+      pill.textContent = kindLabel(myGroup.items[myGroup.items.length - 1].kind);
+      row.append(av, mid, pill);
+      row.onclick = () => openStatusViewer(myGroup, 0);
+      myListEl.appendChild(row);
+    }
+
+    otherListEl.innerHTML = "";
+    if (badge) badge.textContent = otherGroups.length ? (otherGroups.length + " moun") : "";
+    if (!otherGroups.length) {
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = "Pa gen lòt estati pou kounye a. Pibliye pa w la anlè a!";
+      otherListEl.appendChild(p);
+      return;
+    }
+
+    otherGroups.forEach((g) => {
+      const row = document.createElement("div");
+      row.className = "status-row";
+      const av = document.createElement("div");
+      av.className = "avatar status-ring " + (g.has_unseen ? "unseen" : "seen");
+      fillAvatar(av, { id: g.user_id, name: g.author_name });
+      const mid = document.createElement("div");
+      mid.className = "grow";
+      const b = document.createElement("b");
+      b.textContent = g.author_name;
+      const sub = document.createElement("div");
+      sub.className = "small";
+      const last = g.items[g.items.length - 1];
+      sub.textContent = relTime(g.latest_at) + " · " + kindLabel(last.kind);
+      mid.append(b, sub);
+      if (g.items.length > 1) {
+        const cnt = document.createElement("span");
+        cnt.className = "status-badge";
+        cnt.textContent = String(g.items.length);
+        row.append(av, mid, cnt);
+      } else {
+        row.append(av, mid);
+      }
+      row.onclick = () => {
+        const firstUnseen = g.items.findIndex((s) => !s.viewed_by_me);
+        openStatusViewer(g, firstUnseen >= 0 ? firstUnseen : 0);
+      };
+      otherListEl.appendChild(row);
+    });
+  }
+
+  // Text status composer
+  function openTextComposer() {
+    if (!$("statusTextModal")) return;
+    $("statusTextInput").value = "";
+    $("statusTextCount").textContent = "0 / 500";
+    $("statusTextVis").value = statusVisDefault();
+    statusSelectedColor = "#0C1C36";
+    $("statusTextPreview").style.background = statusSelectedColor;
+    document.querySelectorAll("#statusColorRow .st-swatch").forEach((b) => {
+      b.classList.toggle("on", b.dataset.color === statusSelectedColor);
+    });
+    $("statusTextModal").hidden = false;
+    setTimeout(() => $("statusTextInput").focus(), 40);
+  }
+  if ($("statusNewTextBtn")) $("statusNewTextBtn").onclick = openTextComposer;
+  if ($("statusRefreshBtn")) $("statusRefreshBtn").onclick = () => { loadStatuses(); toast("Estati rafrechi"); };
+  if ($("statusTextClose")) $("statusTextClose").onclick = () => { $("statusTextModal").hidden = true; };
+  if ($("statusTextCancel")) $("statusTextCancel").onclick = () => { $("statusTextModal").hidden = true; };
+  if ($("statusTextModal")) $("statusTextModal").addEventListener("click", (e) => { if (e.target === $("statusTextModal")) $("statusTextModal").hidden = true; });
+  if ($("statusTextInput")) $("statusTextInput").oninput = () => {
+    $("statusTextCount").textContent = $("statusTextInput").value.length + " / 500";
+  };
+  document.querySelectorAll("#statusColorRow .st-swatch").forEach((btn) => {
+    btn.onclick = () => {
+      statusSelectedColor = btn.dataset.color || "#0C1C36";
+      $("statusTextPreview").style.background = statusSelectedColor;
+      document.querySelectorAll("#statusColorRow .st-swatch").forEach((b) => b.classList.toggle("on", b === btn));
+    };
+  });
+  if ($("statusTextPublish")) $("statusTextPublish").onclick = async () => {
+    const text = ($("statusTextInput").value || "").trim();
+    if (!text) return toast("Ekri yon tèks anvan w pibliye", true);
+    const btn = $("statusTextPublish");
+    setLoading(btn, true);
+    try {
+      const res = await fetch("/statuses", {
+        method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" }, statusAuthHeaders()),
+        body: JSON.stringify({
+          kind: "text",
+          text_content: text,
+          bg_color: statusSelectedColor,
+          visibility: $("statusTextVis").value || statusVisDefault()
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Pa ka pibliye");
+      $("statusTextModal").hidden = true;
+      toast("Estati pibliye!");
+      await loadStatuses();
+    } catch (err) {
+      toast((err && err.message) || "Pa ka pibliye estati a", true);
+    } finally {
+      setLoading(btn, false);
+    }
+  };
+
+  // Photo / Video status composer
+  function resetMediaComposer() {
+    statusMediaFile = null;
+    if (statusMediaPreviewUrl) { URL.revokeObjectURL(statusMediaPreviewUrl); statusMediaPreviewUrl = null; }
+    if ($("statusMediaInput")) $("statusMediaInput").value = "";
+    if ($("statusMediaCaption")) $("statusMediaCaption").value = "";
+    if ($("statusMediaDrop")) $("statusMediaDrop").hidden = false;
+    if ($("statusMediaPreviewWrap")) $("statusMediaPreviewWrap").hidden = true;
+    if ($("statusMediaImg")) { $("statusMediaImg").hidden = true; $("statusMediaImg").removeAttribute("src"); }
+    if ($("statusMediaVid")) { $("statusMediaVid").hidden = true; $("statusMediaVid").removeAttribute("src"); }
+    if ($("statusUploadWrap")) $("statusUploadWrap").hidden = true;
+    if ($("statusUploadFill")) $("statusUploadFill").style.width = "0%";
+    if ($("statusUploadPct")) $("statusUploadPct").textContent = "0%";
+    if ($("statusMediaPublish")) $("statusMediaPublish").disabled = true;
+  }
+  function closeMediaComposer() {
+    resetMediaComposer();
+    if ($("statusMediaModal")) $("statusMediaModal").hidden = true;
+  }
+  function openMediaComposer(kind) {
+    statusMediaKind = kind === "video" ? "video" : "image";
+    resetMediaComposer();
+    if ($("statusMediaTitle")) $("statusMediaTitle").textContent = statusMediaKind === "video" ? "Nouvo estati videyo" : "Nouvo estati foto";
+    if ($("statusMediaInput")) $("statusMediaInput").accept = statusMediaKind === "video" ? "video/mp4,video/webm,video/quicktime,video/*" : "image/*";
+    if ($("statusMediaHint")) {
+      $("statusMediaHint").textContent = statusMediaKind === "video"
+        ? "MP4 / WebM / MOV (20 Mo maksimòm)"
+        : (satOn() ? "Foto (konprese otomatikman nan mòd rezo fèb)" : "Foto (JPG, PNG, WebP)");
+    }
+    if ($("statusMediaVis")) $("statusMediaVis").value = statusVisDefault();
+    if ($("statusMediaModal")) $("statusMediaModal").hidden = false;
+  }
+  if ($("statusNewPhotoBtn")) $("statusNewPhotoBtn").onclick = () => openMediaComposer("image");
+  if ($("statusNewVideoBtn")) $("statusNewVideoBtn").onclick = () => openMediaComposer("video");
+  if ($("statusMediaClose")) $("statusMediaClose").onclick = closeMediaComposer;
+  if ($("statusMediaCancel")) $("statusMediaCancel").onclick = closeMediaComposer;
+  if ($("statusMediaModal")) $("statusMediaModal").addEventListener("click", (e) => { if (e.target === $("statusMediaModal")) closeMediaComposer(); });
+  if ($("statusMediaPickBtn")) $("statusMediaPickBtn").onclick = () => $("statusMediaInput").click();
+  if ($("statusMediaChangeBtn")) $("statusMediaChangeBtn").onclick = () => $("statusMediaInput").click();
+
+  if ($("statusMediaInput")) $("statusMediaInput").onchange = () => {
+    const file = $("statusMediaInput").files && $("statusMediaInput").files[0];
+    if (!file) return;
+    if (statusMediaKind === "video" && file.size > 20_000_000) {
+      return toast("Videyo a twò gwo (20 Mo maksimòm)", true);
+    }
+    statusMediaFile = file;
+    if (statusMediaPreviewUrl) URL.revokeObjectURL(statusMediaPreviewUrl);
+    statusMediaPreviewUrl = URL.createObjectURL(file);
+    $("statusMediaDrop").hidden = true;
+    $("statusMediaPreviewWrap").hidden = false;
+    if (statusMediaKind === "video") {
+      $("statusMediaImg").hidden = true;
+      $("statusMediaVid").hidden = false;
+      $("statusMediaVid").src = statusMediaPreviewUrl;
+    } else {
+      $("statusMediaVid").hidden = true;
+      $("statusMediaImg").hidden = false;
+      $("statusMediaImg").src = statusMediaPreviewUrl;
+    }
+    $("statusMediaMeta").textContent = (file.name || "Fichye") + " · " + fmtSize(file.size);
+    $("statusMediaPublish").disabled = false;
+  };
+
+  function uploadStatusMediaWithProgress(blob, kind, mime, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/media?scope=status&kind=" + encodeURIComponent(kind));
+      xhr.setRequestHeader("Authorization", "Bearer " + (localStorage.getItem("kontak_token") || ""));
+      xhr.setRequestHeader("Content-Type", mime);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+      };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject(new Error(data.error || ("Erè " + xhr.status)));
+      };
+      xhr.onerror = () => reject(new Error("Erè rezo"));
+      xhr.send(blob);
+    });
+  }
+
+  if ($("statusMediaPublish")) $("statusMediaPublish").onclick = async () => {
+    if (!statusMediaFile) return toast("Chwazi yon fichye", true);
+    const btn = $("statusMediaPublish");
+    setLoading(btn, true);
+    $("statusUploadWrap").hidden = false;
+    $("statusUploadFill").style.width = "5%";
+    $("statusUploadPct").textContent = "5%";
+    try {
+      let blob = statusMediaFile;
+      let mime = String(statusMediaFile.type || "").split(";")[0].trim().toLowerCase();
+      let mediaKind = "photo";
+      if (statusMediaKind === "image") {
+        blob = await shrinkImage(statusMediaFile);
+        if (!blob) throw new Error("Foto sa pa li");
+        mime = "image/jpeg";
+        mediaKind = "photo";
+      } else {
+        mediaKind = "video";
+        if (!["video/mp4", "video/webm", "video/quicktime"].includes(mime)) {
+          mime = "video/mp4";
+        }
+      }
+      const up = await uploadStatusMediaWithProgress(blob, mediaKind, mime, (pct) => {
+        $("statusUploadFill").style.width = pct + "%";
+        $("statusUploadPct").textContent = pct + "%";
+      });
+      const res = await fetch("/statuses", {
+        method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" }, statusAuthHeaders()),
+        body: JSON.stringify({
+          kind: statusMediaKind,
+          text_content: ($("statusMediaCaption").value || "").trim(),
+          media_key: up.id,
+          visibility: $("statusMediaVis").value || statusVisDefault()
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Pa ka pibliye");
+      closeMediaComposer();
+      toast("Estati pibliye!");
+      await loadStatuses();
+    } catch (err) {
+      toast((err && err.message) || "Pa ka pibliye estati a", true);
+    } finally {
+      setLoading(btn, false);
+    }
+  };
+
+  // Fullscreen Status Viewer
+  function clearSvTimer() {
+    if (svTimer) { clearTimeout(svTimer); svTimer = null; }
+  }
+  function closeStatusViewer() {
+    clearSvTimer();
+    svGroup = null;
+    if ($("svContent")) {
+      const v = $("svContent").querySelector("video");
+      if (v) { try { v.pause(); } catch {} }
+      $("svContent").innerHTML = "";
+    }
+    if ($("svViewersPanel")) $("svViewersPanel").hidden = true;
+    if ($("statusViewer")) $("statusViewer").hidden = true;
+  }
+
+  function openStatusViewer(group, startIndex) {
+    if (!group || !group.items || !group.items.length) return;
+    svGroup = group;
+    svIndex = Math.max(0, Math.min(group.items.length - 1, startIndex || 0));
+    $("statusViewer").hidden = false;
+    $("svViewersPanel").hidden = true;
+    renderStatusSlide();
+  }
+
+  function renderStatusSlide() {
+    clearSvTimer();
+    if (!svGroup || !svGroup.items[svIndex]) return closeStatusViewer();
+    const st = svGroup.items[svIndex];
+    const isMine = me && Number(st.user_id) === Number(me.id);
+
+    // Segmented progress bars
+    const barsEl = $("svBars");
+    barsEl.innerHTML = "";
+    svGroup.items.forEach((_, idx) => {
+      const bar = document.createElement("div");
+      bar.className = "sv-bar" + (idx < svIndex ? " done" : "");
+      const fill = document.createElement("div");
+      fill.className = "sv-bar-fill";
+      bar.appendChild(fill);
+      barsEl.appendChild(bar);
+      if (idx === svIndex && st.kind !== "video") {
+        requestAnimationFrame(() => bar.classList.add("active"));
+      } else if (idx === svIndex && st.kind === "video") {
+        fill.style.width = "100%";
+      }
+    });
+
+    fillAvatar($("svAvatar"), { id: st.user_id, name: st.author_name });
+    $("svAuthor").textContent = isMine ? "Estati mwen" : (st.author_name || "Kontak");
+    $("svTime").textContent = relTime(st.created_at);
+
+    const content = $("svContent");
+    content.innerHTML = "";
+    const cap = $("svCaption");
+
+    if (st.kind === "text") {
+      const div = document.createElement("div");
+      div.className = "sv-text-card";
+      div.style.background = st.bg_color || "#0C1C36";
+      div.textContent = st.text_content || "";
+      content.appendChild(div);
+      cap.hidden = true;
+      svTimer = setTimeout(() => nextStatusSlide(), 6000);
+    } else if (st.kind === "image") {
+      const img = document.createElement("img");
+      img.alt = "Estati foto";
+      img.src = statusMediaSrc(st.media_key);
+      content.appendChild(img);
+      if (st.text_content) { cap.textContent = st.text_content; cap.hidden = false; }
+      else cap.hidden = true;
+      svTimer = setTimeout(() => nextStatusSlide(), 6000);
+    } else if (st.kind === "video") {
+      const vid = document.createElement("video");
+      vid.playsInline = true;
+      vid.setAttribute("playsinline", "");
+      vid.controls = true;
+      vid.autoplay = true;
+      vid.preload = satOn() ? "metadata" : "auto";
+      vid.src = statusMediaSrc(st.media_key);
+      vid.onended = () => nextStatusSlide();
+      content.appendChild(vid);
+      vid.play().catch(() => {});
+      if (st.text_content) { cap.textContent = st.text_content; cap.hidden = false; }
+      else cap.hidden = true;
+    }
+
+    // Own status bar: view count + viewers list + delete
+    const ownBar = $("svOwnBar");
+    if (isMine) {
+      ownBar.hidden = false;
+      $("svViewsCount").textContent = String(st.view_count || 0);
+      const vList = $("svViewersList");
+      vList.innerHTML = "";
+      const viewers = Array.isArray(st.viewers) ? st.viewers : [];
+      if (!viewers.length) {
+        const p = document.createElement("p");
+        p.className = "hint";
+        p.textContent = "Poko gen moun ki wè estati sa a.";
+        vList.appendChild(p);
+      } else {
+        viewers.forEach((v) => {
+          const item = document.createElement("div");
+          item.className = "sv-viewer-item";
+          const name = document.createElement("b");
+          name.textContent = v.name || "Kontak";
+          const t = document.createElement("span");
+          t.className = "small";
+          t.textContent = relTime(v.viewed_at);
+          item.append(name, t);
+          vList.appendChild(item);
+        });
+      }
+    } else {
+      ownBar.hidden = true;
+      $("svViewersPanel").hidden = true;
+    }
+
+    // Record view if not mine and not yet viewed
+    if (!isMine && !st.viewed_by_me) {
+      st.viewed_by_me = true;
+      fetch("/statuses/" + st.id + "/view", { method: "POST", headers: statusAuthHeaders() })
+        .then(() => { renderStatuses(); })
+        .catch(() => {});
+    }
+  }
+
+  function nextStatusSlide() {
+    if (!svGroup) return;
+    if (svIndex + 1 < svGroup.items.length) {
+      svIndex++;
+      renderStatusSlide();
+      return;
+    }
+    const gIdx = statusGroups.findIndex((g) => g.user_id === svGroup.user_id);
+    if (gIdx >= 0 && gIdx + 1 < statusGroups.length) {
+      svGroup = statusGroups[gIdx + 1];
+      svIndex = 0;
+      renderStatusSlide();
+    } else {
+      closeStatusViewer();
+    }
+  }
+
+  function prevStatusSlide() {
+    if (!svGroup) return;
+    if (svIndex > 0) {
+      svIndex--;
+      renderStatusSlide();
+      return;
+    }
+    const gIdx = statusGroups.findIndex((g) => g.user_id === svGroup.user_id);
+    if (gIdx > 0) {
+      svGroup = statusGroups[gIdx - 1];
+      svIndex = Math.max(0, svGroup.items.length - 1);
+      renderStatusSlide();
+    }
+  }
+
+  if ($("svClose")) $("svClose").onclick = closeStatusViewer;
+  if ($("svPrevBtn")) $("svPrevBtn").onclick = prevStatusSlide;
+  if ($("svNextBtn")) $("svNextBtn").onclick = nextStatusSlide;
+  if ($("svPrevZone")) $("svPrevZone").onclick = prevStatusSlide;
+  if ($("svNextZone")) $("svNextZone").onclick = nextStatusSlide;
+  if ($("svViewsBtn")) $("svViewsBtn").onclick = () => {
+    const panel = $("svViewersPanel");
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) clearSvTimer();
+  };
+  if ($("svViewersClose")) $("svViewersClose").onclick = () => { $("svViewersPanel").hidden = true; };
+  if ($("svDeleteBtn")) $("svDeleteBtn").onclick = async () => {
+    if (!svGroup || !svGroup.items[svIndex]) return;
+    const st = svGroup.items[svIndex];
+    const btn = $("svDeleteBtn");
+    setLoading(btn, true);
+    try {
+      const res = await fetch("/statuses/" + st.id, { method: "DELETE", headers: statusAuthHeaders() });
+      if (!res.ok) throw new Error("Pa ka efase");
+      toast("Estati efase");
+      statusCache = statusCache.filter((x) => x.id !== st.id);
+      svGroup.items.splice(svIndex, 1);
+      renderStatuses();
+      if (!svGroup.items.length) closeStatusViewer();
+      else {
+        svIndex = Math.min(svIndex, svGroup.items.length - 1);
+        renderStatusSlide();
+      }
+    } catch (err) {
+      toast((err && err.message) || "Pa ka efase estati a", true);
+    } finally {
+      setLoading(btn, false);
+    }
+  };
+
 })();
