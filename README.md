@@ -1,4 +1,4 @@
-# Kontak v33
+# Kontak v34
 
 Messagerie temps réel et appels audio/vidéo (WebRTC), en créole haïtien.
 Servie par **Cloudflare Workers** : un Worker (`src/worker.js`), un Durable Object

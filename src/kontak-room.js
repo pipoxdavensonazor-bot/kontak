@@ -10,6 +10,53 @@ export function maskPhone(phone) {
   if (d.length < 6) return d ? "•••" : "";
   return d.slice(0, 3) + "•".repeat(d.length - 5) + d.slice(-2);
 }
+export const VALID_REACTIONS = new Set(["❤️", "😂", "👍", "😮", "😢", "🙏"]);
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeStatusRef(ref) {
+  if (!ref || typeof ref !== "object") return null;
+  const kind = ref.kind === "image" || ref.kind === "video" ? ref.kind : "text";
+  const out = {
+    id: String(ref.id || "").replace(/[^a-f0-9]/gi, "").slice(0, 64),
+    kind,
+    text: String(ref.text || "").trim().slice(0, 200),
+    authorName: String(ref.authorName || "Kontak").trim().slice(0, 48) || "Kontak",
+    bgColor: HEX_COLOR_RE.test(String(ref.bgColor || "")) ? String(ref.bgColor) : "#0C1C36"
+  };
+  return JSON.stringify(out);
+}
+
+function parseStatusRef(raw) {
+  if (!raw) return null;
+  try {
+    const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!obj || typeof obj !== "object") return null;
+    return {
+      id: String(obj.id || ""),
+      kind: obj.kind === "image" || obj.kind === "video" ? obj.kind : "text",
+      text: String(obj.text || ""),
+      authorName: String(obj.authorName || "Kontak"),
+      bgColor: HEX_COLOR_RE.test(String(obj.bgColor || "")) ? String(obj.bgColor) : "#0C1C36"
+    };
+  } catch {
+    return null;
+  }
+}
+
+function groupReactions(rows, viewerId) {
+  const byEmoji = new Map();
+  for (const r of rows || []) {
+    let entry = byEmoji.get(r.emoji);
+    if (!entry) {
+      entry = { emoji: r.emoji, count: 0, me: false };
+      byEmoji.set(r.emoji, entry);
+    }
+    entry.count++;
+    if (Number(r.user_id) === Number(viewerId)) entry.me = true;
+  }
+  return [...byEmoji.values()];
+}
+
 
 export class KontakRoom extends DurableObject {
   constructor(ctx, env) {
@@ -84,6 +131,8 @@ export class KontakRoom extends DurableObject {
         case "dial": return await this.handleDial(ws, msg);
         case "getMessages": return await this.handleGetMessages(ws, msg);
         case "sendMessage": return await this.handleSendMessage(ws, msg);
+        case "react": return await this.handleReact(ws, msg);
+        case "deleteMsg": return await this.handleDeleteMsg(ws, msg);
         case "setProfile": return await this.handleSetProfile(ws, msg);
         case "createGroup": return await this.handleCreateGroup(ws, msg);
         case "getPhoto": return await this.handleGetPhoto(ws, msg);
@@ -288,7 +337,13 @@ export class KontakRoom extends DurableObject {
           "ALTER TABLE users ADD COLUMN email_verified_at INTEGER",
           "CREATE TABLE IF NOT EXISTS email_otps (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, user_id INTEGER NOT NULL, code_hash TEXT NOT NULL, salt TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER, ip TEXT, sender TEXT)",
           "CREATE TABLE IF NOT EXISTS device_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, platform TEXT NOT NULL, token TEXT NOT NULL UNIQUE, bundle_id TEXT, sandbox INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
-          "CREATE INDEX IF NOT EXISTS idx_device_tokens_user_id ON device_tokens(user_id)"
+          "CREATE INDEX IF NOT EXISTS idx_device_tokens_user_id ON device_tokens(user_id)",
+          "ALTER TABLE users ADD COLUMN avatar_key TEXT",
+          "ALTER TABLE messages ADD COLUMN reply_to_id INTEGER",
+          "ALTER TABLE messages ADD COLUMN deleted_at INTEGER",
+          "ALTER TABLE messages ADD COLUMN status_ref TEXT",
+          "CREATE TABLE IF NOT EXISTS message_reactions (message_id INTEGER NOT NULL, user_id INTEGER NOT NULL, emoji TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (message_id, user_id))",
+          "CREATE INDEX IF NOT EXISTS idx_reactions_msg ON message_reactions(message_id)"
         ];
         for (const sql of sqls) {
           try { await this.env.DB.prepare(sql).run(); } catch {}
@@ -363,12 +418,15 @@ export class KontakRoom extends DurableObject {
   // written to them. Everything else gets a masked number.
   pub(user, withPhoto, fullPhone = false) {
     if (!user) return null;
+    const avatarKey = user.avatarKey || user.avatar_key || null;
     const out = {
       id: user.id,
       name: user.name,
       phone: fullPhone ? user.phone : maskPhone(user.phone),
       online: this.isOnline(user.id),
-      hasPhoto: user.photo ? 1 : 0
+      hasPhoto: user.photo ? 1 : 0,
+      avatarKey,
+      avatar_key: avatarKey
     };
     if (withPhoto && user.photo) out.photo = user.photo;
     return out;
@@ -701,6 +759,24 @@ export class KontakRoom extends DurableObject {
     return this.handleGetOrCreate(ws, { peerId: peer.id }, true);
   }
 
+  async fetchReplyPreview(replyToId, convId) {
+    if (!replyToId) return null;
+    const row = await this.env.DB.prepare(
+      "SELECT m.id, m.conv_id, m.from_id, m.body, m.deleted_at, u.name AS sender_name, " +
+      "(SELECT md.kind FROM media md WHERE md.message_id = m.id LIMIT 1) AS media_kind " +
+      "FROM messages m LEFT JOIN users u ON u.id = m.from_id WHERE m.id = ?"
+    ).bind(replyToId).first();
+    if (!row || Number(row.conv_id) !== Number(convId)) return null;
+    const deleted = !!row.deleted_at;
+    return {
+      id: Number(row.id),
+      senderName: row.sender_name || "Kontak",
+      body: deleted ? "" : String(row.body || "").slice(0, 140),
+      mediaKind: deleted ? null : (row.media_kind || null),
+      deleted
+    };
+  }
+
   async handleGetMessages(ws, msg) {
     const meId = this.needUser(ws);
     const convId = Number(msg.convId);
@@ -710,29 +786,91 @@ export class KontakRoom extends DurableObject {
     const conv = await this.db.select().from(schema.conversations).where(eq(schema.conversations.id, convId)).get();
     if (!(await this.inConv(conv, meId))) throw new Error("no-conv");
 
-    const results = await this.db.select({
-      id: schema.messages.id,
-      from: schema.messages.fromId,
-      body: schema.messages.body,
-      at: schema.messages.at,
-      readAt: schema.messages.readAt
-    }).from(schema.messages)
-      .where(and(eq(schema.messages.convId, convId), lt(schema.messages.id, before)))
-      .orderBy(desc(schema.messages.id))
-      .limit(limit);
+    const q = await this.env.DB.prepare(
+      "SELECT id, from_id, body, at, read_at, reply_to_id, deleted_at, status_ref " +
+      "FROM messages WHERE conv_id = ? AND id < ? ORDER BY id DESC LIMIT ?"
+    ).bind(convId, before, limit).all();
+
+    const rawRows = q.results || [];
+    const results = rawRows.map((r) => {
+      const deletedAt = r.deleted_at ? Number(r.deleted_at) : null;
+      return {
+        id: Number(r.id),
+        from: Number(r.from_id),
+        body: deletedAt ? "" : (r.body || ""),
+        at: Number(r.at),
+        readAt: Number(r.read_at) || 0,
+        deletedAt,
+        replyToId: r.reply_to_id ? Number(r.reply_to_id) : null,
+        replyTo: null,
+        statusRef: deletedAt ? null : parseStatusRef(r.status_ref),
+        reactions: []
+      };
+    });
 
     if (results.length) {
       const ids = results.map((r) => r.id);
+      const ph = ids.map(() => "?").join(",");
+
+      // Join media for non-deleted messages
       try {
-        const q = await this.env.DB.prepare(
-          "SELECT * FROM media WHERE message_id IN (" + ids.map(() => "?").join(",") + ")"
+        const mq = await this.env.DB.prepare(
+          "SELECT * FROM media WHERE message_id IN (" + ph + ")"
         ).bind(...ids).all();
-        const byMsg = new Map((q.results || []).map((r) => [Number(r.message_id), r]));
+        const byMsg = new Map((mq.results || []).map((r) => [Number(r.message_id), r]));
         for (const r of results) {
+          if (r.deletedAt) continue;
           const row = byMsg.get(r.id);
           if (row) { r.kind = row.kind; r.media = this.mediaOut(row); }
         }
       } catch (e) { console.error("media-join", e); }
+
+      // Join reply previews
+      const replyIds = [...new Set(results.map((r) => r.replyToId).filter(Boolean))];
+      if (replyIds.length) {
+        try {
+          const rph = replyIds.map(() => "?").join(",");
+          const rq = await this.env.DB.prepare(
+            "SELECT m.id, m.conv_id, m.body, m.deleted_at, u.name AS sender_name, " +
+            "(SELECT md.kind FROM media md WHERE md.message_id = m.id LIMIT 1) AS media_kind " +
+            "FROM messages m LEFT JOIN users u ON u.id = m.from_id WHERE m.id IN (" + rph + ")"
+          ).bind(...replyIds).all();
+          const byReply = new Map();
+          for (const row of rq.results || []) {
+            if (Number(row.conv_id) !== convId) continue;
+            const deleted = !!row.deleted_at;
+            byReply.set(Number(row.id), {
+              id: Number(row.id),
+              senderName: row.sender_name || "Kontak",
+              body: deleted ? "" : String(row.body || "").slice(0, 140),
+              mediaKind: deleted ? null : (row.media_kind || null),
+              deleted
+            });
+          }
+          for (const r of results) {
+            if (r.replyToId && !r.deletedAt) {
+              r.replyTo = byReply.get(r.replyToId) || null;
+            }
+          }
+        } catch (e) { console.error("reply-join", e); }
+      }
+
+      // Join reactions
+      try {
+        const reactQ = await this.env.DB.prepare(
+          "SELECT message_id, user_id, emoji FROM message_reactions WHERE message_id IN (" + ph + ") ORDER BY created_at ASC"
+        ).bind(...ids).all();
+        const byMsgReacts = new Map();
+        for (const row of reactQ.results || []) {
+          const mid = Number(row.message_id);
+          if (!byMsgReacts.has(mid)) byMsgReacts.set(mid, []);
+          byMsgReacts.get(mid).push(row);
+        }
+        for (const r of results) {
+          if (r.deletedAt) continue;
+          r.reactions = groupReactions(byMsgReacts.get(r.id) || [], meId);
+        }
+      } catch (e) { console.error("reactions-join", e); }
     }
 
     await this.markRead(meId, convId);
@@ -749,6 +887,16 @@ export class KontakRoom extends DurableObject {
 
     const conv = await this.db.select().from(schema.conversations).where(eq(schema.conversations.id, convId)).get();
     if (!(await this.inConv(conv, meId))) throw new Error("no-conv");
+
+    let replyToId = msg.replyToId ? Number(msg.replyToId) : null;
+    let replyTo = null;
+    if (replyToId) {
+      replyTo = await this.fetchReplyPreview(replyToId, convId);
+      if (!replyTo) throw new Error("no-reply");
+    }
+
+    const statusRefJson = sanitizeStatusRef(msg.statusRef);
+    const statusRef = statusRefJson ? parseStatusRef(statusRefJson) : null;
 
     let media = null;
     if (mediaId) {
@@ -776,8 +924,8 @@ export class KontakRoom extends DurableObject {
 
     const at = Date.now();
     const res = await this.env.DB.prepare(
-      "INSERT INTO messages (conv_id, from_id, body, at, read_at, client_id) VALUES (?, ?, ?, ?, 0, ?)"
-    ).bind(convId, meId, body, at, clientId).run();
+      "INSERT INTO messages (conv_id, from_id, body, at, read_at, client_id, reply_to_id, status_ref) VALUES (?, ?, ?, ?, 0, ?, ?, ?)"
+    ).bind(convId, meId, body, at, clientId, replyToId, statusRefJson).run();
     const id = res.meta && res.meta.last_row_id;
     if (media) await this.env.DB.prepare("UPDATE media SET message_id = ? WHERE id = ?").bind(id, media.id).run();
     await this.db.update(schema.conversations)
@@ -787,16 +935,119 @@ export class KontakRoom extends DurableObject {
     const payload = {
       type: "new-message",
       convId,
-      message: { id, convId, from: meId, body, at, readAt: 0, ...(media ? { kind: media.kind, media } : {}) }
+      message: {
+        id,
+        convId,
+        from: meId,
+        body,
+        at,
+        readAt: 0,
+        deletedAt: null,
+        replyToId,
+        replyTo,
+        statusRef,
+        reactions: [],
+        ...(media ? { kind: media.kind, media } : {})
+      }
     };
     this.send(ws, { type: "message-ack", clientId, id, convId });
     this.send(ws, payload);
     for (const peer of await this.others(conv, meId)) {
       this.broadcastToUser(peer, payload);
       if (!this.isOnline(peer)) {
-        const label = media ? (media.kind === "voice" ? "🎤 Not vokal" : "📷 Foto") : "Nouvo mesaj";
+        const label = media
+          ? (media.kind === "voice" ? "🎤 Not vokal" : media.kind === "video" ? "🎬 Videyo" : "📷 Foto")
+          : "Nouvo mesaj";
         await this.pushTo(peer, { title: "Kontak", body: label, tag: "msg", kind: "msg" });
       }
+    }
+  }
+
+  async handleReact(ws, msg) {
+    const meId = this.needUser(ws);
+    const convId = Number(msg.convId);
+    const messageId = Number(msg.messageId);
+    const emoji = String(msg.emoji || "").trim();
+    if (!VALID_REACTIONS.has(emoji)) throw new Error("bad-emoji");
+
+    const conv = await this.db.select().from(schema.conversations).where(eq(schema.conversations.id, convId)).get();
+    if (!(await this.inConv(conv, meId))) throw new Error("no-conv");
+
+    const target = await this.env.DB.prepare(
+      "SELECT id, conv_id, deleted_at FROM messages WHERE id = ?"
+    ).bind(messageId).first();
+    if (!target || Number(target.conv_id) !== convId || target.deleted_at) throw new Error("no-msg");
+
+    const existing = await this.env.DB.prepare(
+      "SELECT emoji FROM message_reactions WHERE message_id = ? AND user_id = ?"
+    ).bind(messageId, meId).first();
+
+    if (existing && existing.emoji === emoji) {
+      await this.env.DB.prepare(
+        "DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?"
+      ).bind(messageId, meId).run();
+    } else {
+      await this.env.DB.prepare(
+        "INSERT INTO message_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?) " +
+        "ON CONFLICT(message_id, user_id) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at"
+      ).bind(messageId, meId, emoji, Date.now()).run();
+    }
+
+    const q = await this.env.DB.prepare(
+      "SELECT user_id, emoji FROM message_reactions WHERE message_id = ? ORDER BY created_at ASC"
+    ).bind(messageId).all();
+    const rows = q.results || [];
+
+    this.send(ws, { type: "reaction", convId, messageId, reactions: groupReactions(rows, meId) });
+    for (const peer of await this.others(conv, meId)) {
+      this.broadcastToUser(peer, { type: "reaction", convId, messageId, reactions: groupReactions(rows, peer) });
+    }
+  }
+
+  async handleDeleteMsg(ws, msg) {
+    const meId = this.needUser(ws);
+    const convId = Number(msg.convId);
+    const messageId = Number(msg.messageId);
+
+    const conv = await this.db.select().from(schema.conversations).where(eq(schema.conversations.id, convId)).get();
+    if (!(await this.inConv(conv, meId))) throw new Error("no-conv");
+
+    const target = await this.env.DB.prepare(
+      "SELECT id, conv_id, from_id, deleted_at FROM messages WHERE id = ?"
+    ).bind(messageId).first();
+    if (!target || Number(target.conv_id) !== convId) throw new Error("no-msg");
+    if (Number(target.from_id) !== meId) throw new Error("forbidden");
+
+    const deletedAt = target.deleted_at ? Number(target.deleted_at) : Date.now();
+    await this.env.DB.prepare(
+      "UPDATE messages SET deleted_at = ?, body = '' WHERE id = ?"
+    ).bind(deletedAt, messageId).run();
+
+    // Remove attached R2 media if present
+    try {
+      const mRow = await this.env.DB.prepare("SELECT id, r2_key FROM media WHERE message_id = ?").bind(messageId).first();
+      if (mRow) {
+        if (mRow.r2_key && this.env.MEDIA) await this.env.MEDIA.delete(mRow.r2_key).catch(() => {});
+        await this.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(mRow.id).run();
+      }
+    } catch (e) { console.error("delete-msg-media", e); }
+
+    await this.env.DB.prepare("DELETE FROM message_reactions WHERE message_id = ?").bind(messageId).run();
+
+    // Update conversation preview if this was the latest message
+    const latest = await this.env.DB.prepare(
+      "SELECT id FROM messages WHERE conv_id = ? ORDER BY id DESC LIMIT 1"
+    ).bind(convId).first();
+    if (latest && Number(latest.id) === messageId) {
+      await this.db.update(schema.conversations)
+        .set({ lastBody: "Mesaj sa a efase" })
+        .where(eq(schema.conversations.id, convId));
+    }
+
+    const evt = { type: "msgDeleted", convId, messageId, deletedAt };
+    this.send(ws, evt);
+    for (const peer of await this.others(conv, meId)) {
+      this.broadcastToUser(peer, evt);
     }
   }
 

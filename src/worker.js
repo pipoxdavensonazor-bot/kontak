@@ -1,6 +1,6 @@
 import { KontakRoom } from "./kontak-room.js";
 import { vapidPublicKey } from "./push.js";
-import { handleMedia } from "./media.js";
+import { handleMedia, handleAvatar } from "./media.js";
 import { handleVerify } from "./verify.js";
 import { handleStatuses } from "./statuses.js";
 import { sha256 } from "./session.js";
@@ -65,7 +65,7 @@ export default {
       const url = new URL(request.url);
 
       if (url.pathname === "/version") {
-        return Response.json({ build: "v33" }, { headers: { "Cache-Control": "no-store" } });
+        return Response.json({ build: "v34" }, { headers: { "Cache-Control": "no-store" } });
       }
 
       if (url.pathname === "/vapid") {
@@ -74,6 +74,10 @@ export default {
         } catch {
           return Response.json({ error: "vapid-missing" }, { status: 503, headers: { "Cache-Control": "no-store" } });
         }
+      }
+
+      if (url.pathname === "/avatar") {
+        return handleAvatar(request, env);
       }
 
       if (url.pathname === "/media" || url.pathname.startsWith("/media/")) {

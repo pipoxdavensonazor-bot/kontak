@@ -25,7 +25,7 @@
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="styles.css?v=33">
+<link rel="stylesheet" href="styles.css?v=34">
 </head>
 <body>
 <div id="topbar" class="logged-out">
@@ -138,9 +138,23 @@
         </div>
         <div id="typingEl" class="small" style="padding:0 12px;height:18px"></div>
         <div id="msgs"></div>
+        <div id="replyBar" class="reply-bar" hidden>
+          <div class="reply-bar-info grow">
+            <b id="replyBarName"></b>
+            <div id="replyBarText" class="small"></div>
+          </div>
+          <button id="replyCancelBtn" class="ghost icon-sm" type="button" aria-label="Anile repons">×</button>
+        </div>
+        <div id="chatUploadWrap" class="chat-upload-wrap" hidden>
+          <span class="small">Ap voye videyo…</span>
+          <div class="st-prog-bar grow"><div id="chatUploadFill" class="st-prog-fill"></div></div>
+          <span id="chatUploadPct" class="small">0%</span>
+        </div>
         <div id="composer">
           <button id="photoBtn" class="ghost icon" type="button" title="Voye foto" aria-label="Voye foto">📷</button>
           <input id="photoInput" type="file" accept="image/*" hidden>
+          <button id="videoBtn" class="ghost icon" type="button" title="Voye videyo" aria-label="Voye videyo">🎬</button>
+          <input id="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" hidden>
           <input id="msgInput" placeholder="Ekri mesaj…" class="grow" maxlength="2000">
           <button id="micBtn" class="ghost icon" type="button" title="Not vokal" aria-label="Anrejistre yon not vokal">🎤</button>
           <button id="sendBtn" type="button">Voye</button>
@@ -218,7 +232,7 @@
     <div id="tab-me" hidden>
       <div class="card">
         <div class="row">
-          <div id="meAvatar" class="avatar"></div>
+          <div id="meAvatar" class="avatar me-avatar-lg"></div>
           <div class="grow">
             <label>Non</label>
             <input id="profileName" maxlength="40">
@@ -228,7 +242,8 @@
           </div>
         </div>
         <div class="row" style="margin-top:10px">
-          <button id="profilePhotoBtn" class="ghost" type="button">Foto</button>
+          <button id="profilePhotoBtn" class="ghost" type="button">Chanje foto</button>
+          <button id="removeAvatarBtn" class="ghost danger-text" type="button" hidden>Retire foto</button>
           <input id="profilePhotoInput" type="file" accept="image/*" hidden>
           <button id="saveProfile" class="grow" type="button">Sove pwofil</button>
         </div>
@@ -644,6 +659,10 @@
     <button id="svViewsBtn" class="sv-views-btn" type="button">👁 <span id="svViewsCount">0</span></button>
     <button id="svDeleteBtn" class="danger" type="button">Efase</button>
   </div>
+  <div id="svReplyBar" class="sv-reply-bar" hidden>
+    <input id="svReplyInput" type="text" maxlength="500" placeholder="Reponn estati sa a…">
+    <button id="svReplySend" type="button">Voye</button>
+  </div>
   <div id="svViewersPanel" class="sv-viewers-panel" hidden>
     <div class="row" style="margin-bottom:8px">
       <b class="grow">Moun ki wè estati sa a</b>
@@ -655,7 +674,7 @@
 
 <div id="toast" hidden></div>
 
-<script src="app.js?v=33"></script>
+<script src="app.js?v=34"></script>
 <script>
 (function () {
   const banner = document.getElementById("installBanner");
@@ -698,7 +717,7 @@
   paint();
 })();
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js?v=33");
+  navigator.serviceWorker.register("/sw.js?v=34");
 }
 </script>
 </body>

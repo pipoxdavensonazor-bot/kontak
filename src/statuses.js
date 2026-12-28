@@ -57,7 +57,7 @@ export async function handleStatuses(request, env, url) {
     await cleanupExpired(env, now);
     const res = await env.DB.prepare(
       "SELECT s.id, s.user_id, s.kind, s.text_content, s.bg_color, s.media_key, s.media_mime, s.media_size, " +
-      "s.visibility, s.created_at, s.expires_at, u.name AS author_name, u.phone AS author_phone, " +
+      "s.visibility, s.created_at, s.expires_at, u.name AS author_name, u.phone AS author_phone, u.avatar_key AS author_avatar_key, " +
       "(SELECT COUNT(*) FROM status_views sv WHERE sv.status_id = s.id) AS view_count, " +
       "EXISTS (SELECT 1 FROM status_views sv WHERE sv.status_id = s.id AND sv.viewer_id = ?) AS viewed_by_me " +
       "FROM statuses s JOIN users u ON u.id = s.user_id " +
@@ -108,6 +108,7 @@ export async function handleStatuses(request, env, url) {
       expires_at: Number(r.expires_at),
       author_name: r.author_name || "Kontak",
       author_phone: r.author_phone || "",
+      author_avatar_key: r.author_avatar_key || null,
       view_count: Number(r.view_count) || 0,
       viewed_by_me: !!r.viewed_by_me,
       viewers: Number(r.user_id) === Number(userId) ? (viewersByStatus.get(r.id) || []) : undefined
@@ -159,7 +160,7 @@ export async function handleStatuses(request, env, url) {
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).bind(id, userId, kind, textContent, bgColor, mediaKey, mediaMime, mediaSize, visibility, now, expiresAt).run();
 
-    const author = await env.DB.prepare("SELECT name, phone FROM users WHERE id = ?").bind(userId).first();
+    const author = await env.DB.prepare("SELECT name, phone, avatar_key FROM users WHERE id = ?").bind(userId).first();
     return json({
       id,
       user_id: Number(userId),
@@ -174,6 +175,7 @@ export async function handleStatuses(request, env, url) {
       expires_at: expiresAt,
       author_name: (author && author.name) || "Kontak",
       author_phone: (author && author.phone) || "",
+      author_avatar_key: (author && author.avatar_key) || null,
       view_count: 0,
       viewed_by_me: false,
       viewers: []

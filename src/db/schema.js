@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text } from "drizzle-orm/sqlite-core";
+import { sqliteTable, integer, text, primaryKey } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -8,6 +8,7 @@ export const users = sqliteTable("users", {
   hash: text("hash").notNull(),
   createdAt: integer("created_at"),
   photo: text("photo").default(""),
+  avatarKey: text("avatar_key"),
   phoneVerifiedAt: integer("phone_verified_at"),
   email: text("email"),
   emailVerifiedAt: integer("email_verified_at"),
@@ -31,7 +32,17 @@ export const messages = sqliteTable("messages", {
   at: integer("at").notNull(),
   readAt: integer("read_at").default(0),
   clientId: text("client_id").default(""),
+  replyToId: integer("reply_to_id"),
+  deletedAt: integer("deleted_at"),
+  statusRef: text("status_ref"),
 });
+
+export const messageReactions = sqliteTable("message_reactions", {
+  messageId: integer("message_id").notNull(),
+  userId: integer("user_id").notNull(),
+  emoji: text("emoji").notNull(),
+  createdAt: integer("created_at").notNull(),
+}, (t) => [primaryKey({ columns: [t.messageId, t.userId] })]);
 
 export const members = sqliteTable("members", {
   convId: integer("conv_id").notNull(),
