@@ -1,6 +1,8 @@
-// Voice notes, photos, and videos: bytes in R2 (env.MEDIA), metadata in D1 `media`.
+// Voice notes, photos, videos, and profile avatars: bytes in R2 (env.MEDIA), metadata in D1 `media`.
 // Upload:   POST /media?convId=N&kind=voice|photo|video&duration=ms  (Authorization: Bearer <session>)
 //           POST /media?scope=status&kind=photo|video                (Authorization: Bearer <session>)
+//           POST /avatar                                             (Authorization: Bearer <session>)
+//           DELETE /avatar                                           (Authorization: Bearer <session>)
 // Download: GET  /media/<id>                                         (Authorization: Bearer <session> or ?token=<session>)
 // Supports HTTP Range (206 Partial Content) for <video> playback on iOS/Android.
 
@@ -10,7 +12,8 @@ export { sessionUser };
 export const MEDIA_LIMITS = {
   voice: { maxBytes: 1_500_000, maxDurationMs: 125_000, types: ["audio/webm", "audio/ogg", "audio/mp4", "audio/aac", "audio/mpeg"] },
   photo: { maxBytes: 1_500_000, maxDurationMs: 0, types: ["image/jpeg", "image/webp", "image/png"] },
-  video: { maxBytes: 20_000_000, maxDurationMs: 0, types: ["video/mp4", "video/webm", "video/quicktime"] }
+  video: { maxBytes: 20_000_000, maxDurationMs: 0, types: ["video/mp4", "video/webm", "video/quicktime"] },
+  avatar: { maxBytes: 1_500_000, maxDurationMs: 0, types: ["image/jpeg", "image/webp", "image/png"] }
 };
 
 export const MEDIA_ID = /^[a-f0-9]{32}$/;
@@ -85,7 +88,7 @@ export function parseByteRange(rangeHeader, totalSize) {
     end = totalSize - 1;
   } else {
     start = Number(startStr);
-    end = endStr === "" ? totalSize - 1 : Math.min(totalSize - 1, Number(endStr));
+    end = endStr === "" ? totalSize - 1 : Math.min(Number(endStr), totalSize - 1);
   }
   if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= totalSize || start > end) {
     return { invalid: true };
@@ -99,6 +102,64 @@ function randomId() {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+async function deleteMediaRow(env, mediaId) {
+  if (!mediaId) return;
+  try {
+    const row = await env.DB.prepare("SELECT r2_key FROM media WHERE id = ?").bind(mediaId).first();
+    if (row && row.r2_key && env.MEDIA) {
+      await env.MEDIA.delete(row.r2_key).catch(() => {});
+    }
+    await env.DB.prepare("DELETE FROM media WHERE id = ?").bind(mediaId).run();
+  } catch {}
+}
+
+async function ensureAvatarColumn(env) {
+  try { await env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_key TEXT").run(); } catch {}
+}
+
+export async function handleAvatar(request, env) {
+  if (!env.MEDIA) return json({ error: "media-off" }, 503);
+  const userId = await sessionUser(request, env);
+  if (!userId) return json({ error: "auth" }, 401);
+  await ensureAvatarColumn(env);
+
+  if (request.method === "POST") {
+    const limits = MEDIA_LIMITS.avatar;
+    const mime = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    if (!limits.types.includes(mime)) return json({ error: "bad-type" }, 415);
+    const declared = Number(request.headers.get("Content-Length") || 0);
+    if (declared > limits.maxBytes) return json({ error: "too-big" }, 413);
+
+    const bytes = await request.arrayBuffer();
+    if (!bytes.byteLength) return json({ error: "empty" }, 400);
+    if (bytes.byteLength > limits.maxBytes) return json({ error: "too-big" }, 413);
+
+    const prev = await env.DB.prepare("SELECT avatar_key FROM users WHERE id = ?").bind(userId).first();
+    const id = randomId();
+    const key = "a/" + userId + "/" + id;
+    await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: mime } });
+    await env.DB.prepare(
+      "INSERT INTO media (id, conv_id, owner_id, message_id, kind, mime, size, duration_ms, r2_key, created_at) VALUES (?, 0, ?, NULL, 'avatar', ?, ?, 0, ?, ?)"
+    ).bind(id, userId, mime, bytes.byteLength, key, Date.now()).run();
+    await env.DB.prepare("UPDATE users SET avatar_key = ?, photo = '' WHERE id = ?").bind(id, userId).run();
+    if (prev && prev.avatar_key && prev.avatar_key !== id) {
+      await deleteMediaRow(env, prev.avatar_key);
+    }
+    return json({ ok: true, avatarKey: id, avatar_key: id }, 201);
+  }
+
+  if (request.method === "DELETE") {
+    const prev = await env.DB.prepare("SELECT avatar_key FROM users WHERE id = ?").bind(userId).first();
+    if (prev && prev.avatar_key) {
+      await deleteMediaRow(env, prev.avatar_key);
+    }
+    await env.DB.prepare("UPDATE users SET avatar_key = NULL, photo = '' WHERE id = ?").bind(userId).run();
+    return json({ ok: true, avatarKey: null, avatar_key: null });
+  }
+
+  return json({ error: "method-not-allowed" }, 405);
+}
+
 export async function handleMedia(request, env, url) {
   if (!env.MEDIA) return json({ error: "media-off" }, 503);
   const userId = await mediaSessionUser(request, env, url);
@@ -106,17 +167,20 @@ export async function handleMedia(request, env, url) {
 
   if (url.pathname === "/media" && request.method === "POST") {
     const scope = url.searchParams.get("scope");
+    if (scope === "avatar") {
+      return handleAvatar(request, env);
+    }
     const isStatus = scope === "status";
     const rawKind = url.searchParams.get("kind");
     const kind = rawKind === "image" && isStatus ? "photo" : rawKind;
     const limits = MEDIA_LIMITS[kind];
-    if (!limits) return json({ error: "bad-input" }, 400);
+    if (!limits || kind === "avatar") return json({ error: "bad-input" }, 400);
 
     let convId = 0;
     if (isStatus) {
       if (kind !== "photo" && kind !== "video") return json({ error: "bad-input" }, 400);
     } else {
-      if (kind !== "voice" && kind !== "photo") return json({ error: "bad-input" }, 400);
+      if (kind !== "voice" && kind !== "photo" && kind !== "video") return json({ error: "bad-input" }, 400);
       convId = Number(url.searchParams.get("convId"));
       if (!Number.isInteger(convId) || convId <= 0) return json({ error: "bad-input" }, 400);
     }
@@ -154,7 +218,12 @@ export async function handleMedia(request, env, url) {
     const convId = Number(row.conv_id);
     let allowed = false;
     if (convId === 0) {
-      allowed = Number(row.owner_id) === Number(userId) || await canReadStatusMedia(env, row.id, userId);
+      if (row.kind === "avatar") {
+        // Profile avatars are readable by any authenticated Kontak user.
+        allowed = true;
+      } else {
+        allowed = Number(row.owner_id) === Number(userId) || await canReadStatusMedia(env, row.id, userId);
+      }
     } else {
       allowed = await isMember(env, convId, userId);
     }

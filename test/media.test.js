@@ -64,7 +64,7 @@ describe("voice notes and photos", () => {
     expect((await upload(s.token, convId)).status).toBe(403);
     expect((await upload("nope", convId)).status).toBe(401);
     expect((await upload(a.token, convId, { type: "text/html" })).status).toBe(415);
-    expect((await upload(a.token, convId, { kind: "video" })).status).toBe(400);
+    expect((await upload(a.token, convId, { kind: "exe" })).status).toBe(400);
     expect((await upload(a.token, convId, { duration: 600000 })).status).toBe(413);
     expect((await upload(a.token, convId, { body: new Uint8Array(1_600_000) })).status).toBe(413);
     const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM media WHERE conv_id = ?").bind(convId).first();

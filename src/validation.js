@@ -18,6 +18,14 @@ const optId = z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
 const callId = z.string().max(80).nullish();
 const opaque = z.looseObject({}).nullish();
 
+export const StatusRefSchema = z.object({
+  id: z.string().max(64).optional(),
+  kind: z.enum(["text", "image", "video"]).optional(),
+  text: z.string().max(240).optional(),
+  authorName: z.string().max(60).optional(),
+  bgColor: z.string().max(16).optional(),
+}).nullish();
+
 export const RegisterSchema = z.object({
   type: z.literal("register"),
   name: z.string().trim().min(1, "Non obligatwa").max(40),
@@ -42,8 +50,25 @@ export const SendMessageSchema = z.object({
   convId: id,
   body: z.string().max(2000).nullish(),
   clientId: z.string().max(80).nullish(),
-  // v24: voice note / photo previously uploaded with POST /media
+  // v24/v34: voice note / photo / video previously uploaded with POST /media
   mediaId: z.string().regex(/^[a-f0-9]{32}$/).nullish(),
+  // v34: reply to a specific message in the same conversation
+  replyToId: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullish(),
+  // v34: optional lightweight status reference when replying to an Estati
+  statusRef: StatusRefSchema,
+});
+
+export const ReactSchema = z.object({
+  type: z.literal("react"),
+  convId: id,
+  messageId: id,
+  emoji: z.string().min(1).max(16),
+});
+
+export const DeleteMsgSchema = z.object({
+  type: z.literal("deleteMsg"),
+  convId: id,
+  messageId: id,
 });
 
 export const GetMessagesSchema = z.object({
@@ -86,6 +111,8 @@ const SCHEMAS = {
   dial: z.object({ type: z.literal("dial"), phone: z.string().max(40) }),
   getMessages: GetMessagesSchema,
   sendMessage: SendMessageSchema,
+  react: ReactSchema,
+  deleteMsg: DeleteMsgSchema,
   setProfile: z.object({
     type: z.literal("setProfile"),
     name: z.string().max(200).nullish(),

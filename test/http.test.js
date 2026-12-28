@@ -4,11 +4,11 @@ import worker, { iceServersFor } from "../src/worker.js";
 import { call, connect, register, ORIGIN } from "./helpers.js";
 
 describe("HTTP endpoints", () => {
-  it("serves the app shell with build v33", async () => {
+  it("serves the app shell with build v34", async () => {
     const res = await call("/");
     expect(res.status).toBe(200);
     const app = await (await call("/app.js")).text();
-    expect(app).toContain('BUILD = "v33"');
+    expect(app).toContain('BUILD = "v34"');
     expect(app).toContain('console.info("Kontak"');
     expect(app).not.toContain('" · " + BUILD');
     expect(app).toContain('localStorage.getItem("kontak_sat") !== "0"');
@@ -17,10 +17,10 @@ describe("HTTP endpoints", () => {
   it("exposes the build on /version only, not in the UI", async () => {
     const res = await call("/version");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ build: "v33" });
+    expect(await res.json()).toEqual({ build: "v34" });
     const html = await (await call("/")).text();
     expect(html).not.toContain("Dekonekte");
-    expect(html).not.toContain(" · v33");
+    expect(html).not.toContain(" · v34");
     expect(html).not.toContain("BUILD");
     expect(html).not.toContain("Mòd SAT");
     expect(html).not.toContain("Mode SAT");
@@ -89,9 +89,9 @@ describe("HTTP endpoints", () => {
 });
 
 describe("service worker", () => {
-  it("uses cache v33 and never caches /media or /verify", async () => {
+  it("uses cache v34 and never caches /media or /verify", async () => {
     const sw = await (await call("/sw.js")).text();
-    expect(sw).toContain('"kontak-v33"');
+    expect(sw).toContain('"kontak-v34"');
     expect(sw).toContain('url.pathname.startsWith("/media")');
     expect(sw).toContain('url.pathname.startsWith("/verify")');
   });

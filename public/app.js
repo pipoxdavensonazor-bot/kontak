@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const BUILD = "v33";
+  const BUILD = "v34";
   try { console.info("Kontak", BUILD); } catch {}
   const $ = (id) => document.getElementById(id);
   const STR = {
@@ -211,6 +211,15 @@
         showTab("msgs");
       }
       openChat(o.id);
+      if (pendingStatusReply && Number(pendingStatusReply.peerId) === Number((o.peer && o.peer.id) || pendingStatusReply.peerId)) {
+        const sr = pendingStatusReply;
+        pendingStatusReply = null;
+        const clientId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        outbox.push({ clientId, convId: Number(o.id), body: sr.body, statusRef: sr.statusRef });
+        localStorage.setItem("kontak_outbox", JSON.stringify(outbox));
+        flushOutbox();
+        toast("Repons voye !");
+      }
       if (pendingDial) {
         const audioOnly = pendingDial === "audio";
         pendingDial = null;
@@ -218,6 +227,8 @@
       }
     } else if (o.type === "messages") renderMessages(o.messages || [], o.convId);
     else if (o.type === "new-message") onNewMessage(o);
+    else if (o.type === "reaction") onReaction(o);
+    else if (o.type === "msgDeleted") onMsgDeleted(o);
     else if (o.type === "typing") onTyping(o);
     else if (o.type === "callOffer") onIncomingCall(o);
     else if (o.type === "callAnswer") onCallAnswer(o);
@@ -437,26 +448,74 @@
   };
 
   $("profilePhotoBtn").onclick = () => $("profilePhotoInput").click();
-  $("profilePhotoInput").onchange = () => {
+  $("profilePhotoInput").onchange = async () => {
     const file = $("profilePhotoInput").files && $("profilePhotoInput").files[0];
     $("profilePhotoInput").value = "";
     if (!file) return;
-    const img = new Image();
     const url = URL.createObjectURL(file);
-    img.onload = () => {
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(new Error("Foto sa pa li"));
+        i.src = url;
+      });
+      const size = satOn() ? 192 : 256;
       const canvas = document.createElement("canvas");
-      const size = 48;
       canvas.width = size;
       canvas.height = size;
       const ctx = canvas.getContext("2d");
-      const s = Math.min(img.width, img.height);
-      ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+      const s = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+      const sx = ((img.naturalWidth || img.width) - s) / 2;
+      const sy = ((img.naturalHeight || img.height) - s) / 2;
+      ctx.drawImage(img, sx, sy, s, s, 0, 0, size, size);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", satOn() ? 0.6 : 0.78));
+      if (!blob) throw new Error("Foto sa pa li");
+      toast("Ap voye foto pwofil la…");
+      const res = await fetch("/avatar", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + (localStorage.getItem("kontak_token") || ""),
+          "Content-Type": "image/jpeg"
+        },
+        body: blob
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.avatarKey) throw new Error("Pa ka sove foto pwofil la");
+      if (me) {
+        me.avatarKey = data.avatarKey;
+        me.avatar_key = data.avatarKey;
+        me.photo = "";
+      }
+      paintMe();
+      renderConvs(convCache);
+      if (typeof renderStatuses === "function") renderStatuses();
+      toast("Foto pwofil mete ajou");
+    } catch (err) {
+      toast((err && err.message) || "Pa ka sove foto pwofil la", true);
+    } finally {
       URL.revokeObjectURL(url);
-      let photo = canvas.toDataURL("image/jpeg", 0.4);
-      if (photo.length > 12000) photo = canvas.toDataURL("image/jpeg", 0.25);
-      if (!send({ type: "setProfile", photo })) return toast("Pa konekte");
-    };
-    img.src = url;
+    }
+  };
+  if ($("removeAvatarBtn")) $("removeAvatarBtn").onclick = async () => {
+    try {
+      const res = await fetch("/avatar", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + (localStorage.getItem("kontak_token") || "") }
+      });
+      if (!res.ok) throw new Error("Pa ka retire foto a");
+      if (me) {
+        me.avatarKey = null;
+        me.avatar_key = null;
+        me.photo = "";
+      }
+      paintMe();
+      renderConvs(convCache);
+      if (typeof renderStatuses === "function") renderStatuses();
+      toast("Foto pwofil retire");
+    } catch (err) {
+      toast((err && err.message) || "Pa ka retire foto a", true);
+    }
   };
   // v31: one fixed invite link, sent exactly once (no separate url field).
   const INVITE_LINK = "https://kontak.klirline.com/";
@@ -559,16 +618,36 @@
     if (d.toDateString() === new Date().toDateString()) return hm;
     return d.toLocaleDateString([], { day: "2-digit", month: "short" });
   }
+  function avatarUrl(key) {
+    if (!key) return "";
+    return "/media/" + encodeURIComponent(key) + "?token=" + encodeURIComponent(localStorage.getItem("kontak_token") || "");
+  }
   function fillAvatar(el, person) {
     if (!el) return;
     el.innerHTML = "";
     const id = person && person.id;
+    const ak = person && (person.avatarKey || person.avatar_key);
+    if (ak) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.src = avatarUrl(ak);
+      img.onerror = () => {
+        el.innerHTML = "";
+        el.textContent = initial(person && person.name);
+      };
+      el.appendChild(img);
+      return;
+    }
     if (person && person.photo) savePh(id, person.photo);
     const src = (person && person.photo) || (id && photos[id]);
     if (src) {
       const img = document.createElement("img");
       img.alt = "";
       img.src = src;
+      img.onerror = () => {
+        el.innerHTML = "";
+        el.textContent = initial(person && person.name);
+      };
       el.appendChild(img);
       return;
     }
@@ -581,6 +660,9 @@
   function paintMe() {
     const el = $("meAvatar");
     if (el && me) fillAvatar(el, me);
+    if ($("removeAvatarBtn") && me) {
+      $("removeAvatarBtn").hidden = !(me.avatarKey || me.avatar_key || me.photo);
+    }
     const badge = $("profileVerified");
     if (badge && me) {
       badge.textContent = me.phoneVerified ? "Nimewo verifye" : "Nimewo poko verifye";
@@ -687,8 +769,37 @@
     });
   }
 
+  const QUICK_EMOJIS = ["❤️", "😂", "👍", "😮", "😢", "🙏"];
+  let replyTarget = null;
+  let pendingStatusReply = null;
+  let msgCache = new Map();
+
+  function clearReplyTarget() {
+    replyTarget = null;
+    if ($("replyBar")) $("replyBar").hidden = true;
+    if ($("replyBarName")) $("replyBarName").textContent = "";
+    if ($("replyBarText")) $("replyBarText").textContent = "";
+  }
+  function setReplyTarget(m) {
+    if (!m || m.deletedAt) return;
+    const senderName = (me && Number(m.from) === Number(me.id))
+      ? "Ou"
+      : ((currentPeer && currentPeer.name) || "Kontak");
+    const preview = m.media
+      ? (m.media.kind === "voice" ? "🎤 Not vokal" : m.media.kind === "video" ? "🎬 Videyo" : "📷 Foto")
+      : String(m.body || "").slice(0, 120);
+    replyTarget = { id: Number(m.id), senderName, body: preview };
+    if ($("replyBarName")) $("replyBarName").textContent = "Ap reponn " + senderName;
+    if ($("replyBarText")) $("replyBarText").textContent = preview;
+    if ($("replyBar")) $("replyBar").hidden = false;
+    if ($("msgInput")) $("msgInput").focus();
+  }
+  if ($("replyCancelBtn")) $("replyCancelBtn").onclick = clearReplyTarget;
+
   function openChat(convId) {
     currentConv = convId;
+    clearReplyTarget();
+    msgCache = new Map();
     $("chatName").textContent = currentPeer ? currentPeer.name : "—";
     $("chatSub").textContent = currentPeer ? (currentPeer.isGroup ? currentPeer.phone : (currentPeer.online ? "An liy" : currentPeer.phone)) : "";
     $("chatOnline").className = "dot" + (currentPeer && currentPeer.online ? " on" : "");
@@ -704,6 +815,7 @@
   }
   function closeChat() {
     currentConv = null;
+    clearReplyTarget();
     $("tab-msgs").classList.remove("in-chat");
     document.body.classList.remove("in-chat");
   }
@@ -713,35 +825,193 @@
     const d = new Date(Number(ts) || Date.now());
     return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   }
-  // Time (HH:MM) on every bubble; "voye" / "vu" on my own messages.
+
+  // Safe URL linkifier: never uses innerHTML, builds text & <a> DOM nodes only.
+  function appendLinkifiedText(parent, text) {
+    const str = String(text || "");
+    const re = /https?:\/\/[^\s<>"]+/gi;
+    let last = 0;
+    let match;
+    while ((match = re.exec(str)) !== null) {
+      if (match.index > last) {
+        parent.appendChild(document.createTextNode(str.slice(last, match.index)));
+      }
+      let rawUrl = match[0];
+      let trail = "";
+      while (rawUrl.length > 8 && /[.,!?;:)\]]$/.test(rawUrl)) {
+        trail = rawUrl.slice(-1) + trail;
+        rawUrl = rawUrl.slice(0, -1);
+      }
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          const a = document.createElement("a");
+          a.className = "msg-link";
+          a.href = parsed.href;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = rawUrl;
+          parent.appendChild(a);
+        } else {
+          parent.appendChild(document.createTextNode(rawUrl));
+        }
+      } catch {
+        parent.appendChild(document.createTextNode(rawUrl));
+      }
+      if (trail) parent.appendChild(document.createTextNode(trail));
+      last = match.index + match[0].length;
+    }
+    if (last < str.length) {
+      parent.appendChild(document.createTextNode(str.slice(last)));
+    }
+  }
+
+  function closeAllMsgActions(except) {
+    document.querySelectorAll("#msgs .msg-actions:not([hidden])").forEach((el) => {
+      if (el !== except) el.hidden = true;
+    });
+  }
+  document.addEventListener("click", (e) => {
+    if (!e.target || !e.target.closest || (!e.target.closest(".msg-actions") && !e.target.closest(".msg-more-btn"))) {
+      closeAllMsgActions(null);
+    }
+  });
+
+  function renderReactionPills(container, msgId, reactions) {
+    container.innerHTML = "";
+    if (!Array.isArray(reactions) || !reactions.length) return;
+    reactions.forEach((r) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "react-pill" + (r.me ? " me" : "");
+      btn.textContent = r.emoji + " " + r.count;
+      btn.setAttribute("aria-label", "Reaksyon " + r.emoji + " " + r.count);
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        if (!currentConv) return;
+        send({ type: "react", convId: Number(currentConv), messageId: Number(msgId), emoji: r.emoji });
+      };
+      container.appendChild(btn);
+    });
+  }
+
+  function scrollToMsg(msgId) {
+    const target = document.querySelector('#msgs .msg-wrap[data-msg-id="' + Number(msgId) + '"]');
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.classList.add("flash");
+    setTimeout(() => target.classList.remove("flash"), 1100);
+  }
+
+  // Time (HH:MM) on every bubble; "voye" / "vu" on my own messages; v34 actions & reactions.
   function decorateMsg(d, m) {
+    const isMine = !!(me && Number(m.from) === Number(me.id));
+    const wrap = document.createElement("div");
+    wrap.className = "msg-wrap" + (isMine ? " me" : "");
+    if (m.id) wrap.dataset.msgId = String(m.id);
+
     const meta = document.createElement("div");
     meta.className = "meta";
     const t = document.createElement("span");
     t.className = "mtime";
     t.textContent = clock(m.at);
     meta.appendChild(t);
-    if (me && m.from === me.id) {
+    if (isMine) {
       const tick = document.createElement("span");
       tick.className = "tick";
       if (m.id) tick.dataset.id = m.id;
       tick.textContent = (currentPeer && currentPeer.isGroup) ? "voye" : (m.readAt ? "vu" : "voye");
       meta.appendChild(tick);
     }
+
+    let actionsBar = null;
+    if (!m.deletedAt && m.id) {
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "msg-more-btn";
+      moreBtn.textContent = "⋯";
+      moreBtn.title = "Aksyon";
+      moreBtn.setAttribute("aria-label", "Aksyon sou mesaj la");
+      meta.appendChild(moreBtn);
+
+      actionsBar = document.createElement("div");
+      actionsBar.className = "msg-actions";
+      actionsBar.hidden = true;
+      QUICK_EMOJIS.forEach((em) => {
+        const eb = document.createElement("button");
+        eb.type = "button";
+        eb.className = "msg-act-emoji";
+        eb.textContent = em;
+        eb.setAttribute("aria-label", "Reyaji " + em);
+        eb.onclick = (e) => {
+          e.stopPropagation();
+          actionsBar.hidden = true;
+          if (!currentConv) return;
+          send({ type: "react", convId: Number(currentConv), messageId: Number(m.id), emoji: em });
+        };
+        actionsBar.appendChild(eb);
+      });
+
+      const repBtn = document.createElement("button");
+      repBtn.type = "button";
+      repBtn.className = "ghost msg-act-btn";
+      repBtn.textContent = "Reponn";
+      repBtn.onclick = (e) => {
+        e.stopPropagation();
+        actionsBar.hidden = true;
+        setReplyTarget(m);
+      };
+      actionsBar.appendChild(repBtn);
+
+      if (isMine) {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "ghost msg-act-btn del";
+        delBtn.textContent = "Efase";
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          actionsBar.hidden = true;
+          if (!currentConv) return;
+          send({ type: "deleteMsg", convId: Number(currentConv), messageId: Number(m.id) });
+        };
+        actionsBar.appendChild(delBtn);
+      }
+
+      moreBtn.onclick = (e) => {
+        e.stopPropagation();
+        const willOpen = actionsBar.hidden;
+        closeAllMsgActions(actionsBar);
+        actionsBar.hidden = !willOpen;
+      };
+    }
+
     d.appendChild(meta);
-    return d;
+    wrap.appendChild(d);
+    if (actionsBar) wrap.appendChild(actionsBar);
+
+    const reactEl = document.createElement("div");
+    reactEl.className = "msg-reactions";
+    if (!m.deletedAt && m.id) renderReactionPills(reactEl, m.id, m.reactions || []);
+    wrap.appendChild(reactEl);
+
+    return wrap;
   }
 
   function renderMessages(list, convId) {
     if (convId && Number(convId) !== Number(currentConv)) return;
     const el = $("msgs");
     el.innerHTML = "";
-    list.forEach((m) => el.appendChild(decorateMsg(msgNode(m), m)));
+    msgCache = new Map();
+    list.forEach((m) => {
+      if (m.id) msgCache.set(Number(m.id), m);
+      el.appendChild(decorateMsg(msgNode(m), m));
+    });
     el.scrollTop = el.scrollHeight;
   }
 
   function onNewMessage(o) {
     if (Number(o.convId) === Number(currentConv)) {
+      if (o.message && o.message.id) msgCache.set(Number(o.message.id), o.message);
       $("msgs").appendChild(decorateMsg(msgNode(o.message), o.message));
       $("msgs").scrollTop = $("msgs").scrollHeight;
     }
@@ -751,8 +1021,40 @@
       doVibrate(60);
       const looking = document.hasFocus() && !document.hidden && Number(o.convId) === Number(currentConv);
       if (looking) send({ type: "markRead", convId: Number(o.convId) });
-      else notify("Kontak", o.message.media ? (o.message.media.kind === "voice" ? "🎤 Not vokal" : "📷 Foto") : "Nouvo mesaj");
+      else notify("Kontak", o.message.media ? (o.message.media.kind === "voice" ? "🎤 Not vokal" : o.message.media.kind === "video" ? "🎬 Videyo" : "📷 Foto") : "Nouvo mesaj");
     }
+  }
+
+  function onReaction(o) {
+    if (Number(o.convId) !== Number(currentConv)) return;
+    const mid = Number(o.messageId);
+    const cached = msgCache.get(mid);
+    if (cached) cached.reactions = o.reactions || [];
+    const wrap = document.querySelector('#msgs .msg-wrap[data-msg-id="' + mid + '"]');
+    if (!wrap) return;
+    const reactEl = wrap.querySelector(".msg-reactions");
+    if (reactEl) renderReactionPills(reactEl, mid, o.reactions || []);
+  }
+
+  function onMsgDeleted(o) {
+    if (Number(o.convId) === Number(currentConv)) {
+      const mid = Number(o.messageId);
+      const cached = msgCache.get(mid);
+      if (cached) {
+        cached.deletedAt = o.deletedAt || Date.now();
+        cached.body = "";
+        cached.media = null;
+        cached.reactions = [];
+      }
+      const wrap = document.querySelector('#msgs .msg-wrap[data-msg-id="' + mid + '"]');
+      if (wrap && cached) {
+        wrap.replaceWith(decorateMsg(msgNode(cached), cached));
+      } else if (wrap) {
+        const stub = { id: mid, from: wrap.classList.contains("me") && me ? me.id : 0, body: "", at: Date.now(), deletedAt: o.deletedAt || Date.now(), reactions: [] };
+        wrap.replaceWith(decorateMsg(msgNode(stub), stub));
+      }
+    }
+    send({ type: "getConversations" });
   }
 
   function onRead(o) {
@@ -783,18 +1085,26 @@
     const body = $("msgInput").value.trim();
     if (!body || !currentConv) return;
     const clientId = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    outbox.push({ clientId, convId: Number(currentConv), body });
+    const item = { clientId, convId: Number(currentConv), body };
+    if (replyTarget && replyTarget.id) item.replyToId = Number(replyTarget.id);
+    outbox.push(item);
     localStorage.setItem("kontak_outbox", JSON.stringify(outbox));
     $("msgInput").value = "";
+    clearReplyTarget();
     flushOutbox();
     if (!navigator.onLine || !ws || ws.readyState !== 1) toast("ap tann rezo…");
   }
 
   function flushOutbox() {
     if (!ws || ws.readyState !== 1) return;
-    outbox.forEach((m) => send(m.mediaId
-      ? { type: "sendMessage", convId: Number(m.convId), mediaId: m.mediaId, clientId: m.clientId }
-      : { type: "sendMessage", convId: Number(m.convId), body: m.body, clientId: m.clientId }));
+    outbox.forEach((m) => {
+      const msg = m.mediaId
+        ? { type: "sendMessage", convId: Number(m.convId), mediaId: m.mediaId, clientId: m.clientId }
+        : { type: "sendMessage", convId: Number(m.convId), body: m.body, clientId: m.clientId };
+      if (m.replyToId) msg.replyToId = Number(m.replyToId);
+      if (m.statusRef) msg.statusRef = m.statusRef;
+      send(msg);
+    });
   }
   window.addEventListener("online", flushOutbox);
 
@@ -847,15 +1157,70 @@
     mediaUrls.set(id, url);
     return url;
   }
+  function videoNode(media) {
+    const box = document.createElement("div");
+    const vid = document.createElement("video");
+    vid.className = "chat-video";
+    vid.controls = true;
+    vid.playsInline = true;
+    vid.setAttribute("playsinline", "");
+    vid.preload = satOn() ? "metadata" : "auto";
+    vid.src = "/media/" + encodeURIComponent(media.id) + "?token=" + encodeURIComponent(localStorage.getItem("kontak_token") || "");
+    box.appendChild(vid);
+    return box;
+  }
   function msgNode(m) {
     const d = document.createElement("div");
     d.className = "msg" + (me && m.from === me.id ? " me" : "");
+
+    if (m.deletedAt) {
+      const del = document.createElement("div");
+      del.className = "msg-deleted";
+      del.textContent = "Mesaj sa a efase";
+      d.appendChild(del);
+      return d;
+    }
+
+    if (m.statusRef) {
+      const sq = document.createElement("div");
+      sq.className = "status-quote";
+      if (m.statusRef.bgColor) sq.style.borderLeftColor = m.statusRef.bgColor;
+      const sh = document.createElement("div");
+      sh.className = "status-quote-head";
+      sh.textContent = "Estati · " + (m.statusRef.authorName || "Kontak");
+      const st = document.createElement("div");
+      st.className = "status-quote-text";
+      const kLabel = m.statusRef.kind === "video" ? "🎬 Videyo" : m.statusRef.kind === "image" ? "📷 Foto" : "";
+      st.textContent = m.statusRef.text || kLabel || "Estati";
+      sq.append(sh, st);
+      d.appendChild(sq);
+    }
+
+    if (m.replyTo) {
+      const rq = document.createElement("button");
+      rq.type = "button";
+      rq.className = "reply-quote";
+      const ra = document.createElement("div");
+      ra.className = "reply-quote-author";
+      ra.textContent = m.replyTo.senderName || "Kontak";
+      const rt = document.createElement("div");
+      rt.className = "reply-quote-text";
+      rt.textContent = m.replyTo.deleted
+        ? "Mesaj sa a efase"
+        : (m.replyTo.body || (m.replyTo.mediaKind === "video" ? "🎬 Videyo" : m.replyTo.mediaKind === "voice" ? "🎤 Not vokal" : "📷 Foto"));
+      rq.append(ra, rt);
+      rq.onclick = () => scrollToMsg(m.replyTo.id);
+      d.appendChild(rq);
+    }
+
     const media = m.media;
     if (media && media.kind === "voice") d.appendChild(voiceNode(media));
     else if (media && media.kind === "photo") d.appendChild(photoNode(media));
+    else if (media && media.kind === "video") d.appendChild(videoNode(media));
     else {
       const text = document.createElement("div");
-      text.textContent = m.body;
+      text.className = "msg-body";
+      appendLinkifiedText(text, m.body);
       d.appendChild(text);
     }
     return d;
@@ -1066,6 +1431,61 @@
     } catch (err) { toast((err && err.message) || "Pa ka voye foto a", true); }
   };
 
+  function uploadChatVideo(file, convId, onProgress) {
+    return new Promise((resolve, reject) => {
+      const mime = String(file.type || "video/mp4").split(";")[0].trim().toLowerCase();
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/media?convId=" + encodeURIComponent(convId) + "&kind=video");
+      xhr.setRequestHeader("Authorization", "Bearer " + (localStorage.getItem("kontak_token") || ""));
+      xhr.setRequestHeader("Content-Type", mime || "video/mp4");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+      };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300 && data.id) resolve(data);
+        else reject(new Error(data.error === "too-big" ? "Videyo a twò lou (maks 20 Mo)" : data.error === "bad-type" ? "Fòma videyo pa sipòte (MP4/WebM)" : "Pa ka voye videyo a"));
+      };
+      xhr.onerror = () => reject(new Error("Erè rezo"));
+      xhr.send(file);
+    });
+  }
+  if ($("videoBtn")) $("videoBtn").onclick = () => {
+    if (!currentConv) return toast("Chwazi yon konvèsasyon");
+    if ($("videoInput")) $("videoInput").click();
+  };
+  if ($("videoInput")) $("videoInput").onchange = async () => {
+    const file = $("videoInput").files && $("videoInput").files[0];
+    $("videoInput").value = "";
+    if (!file || !currentConv) return;
+    if (file.size > 20_000_000) return toast("Videyo a twò lou (maks 20 Mo)", true);
+    const convId = Number(currentConv);
+    const wrap = $("chatUploadWrap");
+    const fill = $("chatUploadFill");
+    const pct = $("chatUploadPct");
+    if (wrap) wrap.hidden = false;
+    if (fill) fill.style.width = "0%";
+    if (pct) pct.textContent = "0%";
+    try {
+      const data = await uploadChatVideo(file, convId, (p) => {
+        if (fill) fill.style.width = p + "%";
+        if (pct) pct.textContent = p + "%";
+      });
+      const clientId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      const item = { clientId, convId, mediaId: data.id };
+      if (replyTarget && replyTarget.id) item.replyToId = Number(replyTarget.id);
+      outbox.push(item);
+      localStorage.setItem("kontak_outbox", JSON.stringify(outbox));
+      clearReplyTarget();
+      flushOutbox();
+    } catch (err) {
+      toast((err && err.message) || "Pa ka voye videyo a", true);
+    } finally {
+      if (wrap) wrap.hidden = true;
+    }
+  };
+
   syncSettingsUi();
 
   let iceCache = null;
@@ -1182,17 +1602,33 @@
     if ($("miniBarTime")) $("miniBarTime").textContent = "00:00";
     if ($("miniPipTime")) $("miniPipTime").textContent = "00:00";
   }
-  function setCallName(name) {
+  function fillCallAvatar(el, person, fallbackInit) {
+    if (!el) return;
+    const ak = person && (person.avatarKey || person.avatar_key);
+    if (ak) {
+      el.innerHTML = "";
+      const img = document.createElement("img");
+      img.alt = "";
+      img.src = avatarUrl(ak);
+      img.onerror = () => { el.innerHTML = ""; el.textContent = fallbackInit; };
+      el.appendChild(img);
+      return;
+    }
+    el.innerHTML = "";
+    el.textContent = fallbackInit;
+  }
+  function setCallName(name, person) {
     const label = name || "Kontak";
     const init = callInitials(label);
+    const p = person || (currentPeer && (currentPeer.name === label || currentPeer.phone === label) ? currentPeer : null);
     if ($("remoteName")) $("remoteName").textContent = label;
     if ($("callTitle")) $("callTitle").textContent = label;
     if ($("audioPeerName")) $("audioPeerName").textContent = label;
     if ($("miniBarName")) $("miniBarName").textContent = label;
     if ($("miniPipName")) $("miniPipName").textContent = label;
-    if ($("remoteAvatar")) $("remoteAvatar").textContent = init;
-    if ($("audioAvatar")) $("audioAvatar").textContent = init;
-    if ($("miniPipAvatar")) $("miniPipAvatar").textContent = init;
+    fillCallAvatar($("remoteAvatar"), p, init);
+    fillCallAvatar($("audioAvatar"), p, init);
+    fillCallAvatar($("miniPipAvatar"), p, init);
   }
   function streamHasVideo(stream) {
     return !!(stream && stream.getVideoTracks && stream.getVideoTracks().some((t) => t.enabled !== false && t.readyState !== "ended"));
@@ -2742,6 +3178,7 @@
           user_id: uid,
           author_name: s.author_name || "Kontak",
           author_phone: s.author_phone || "",
+          author_avatar_key: s.author_avatar_key || null,
           items: [],
           latest_at: s.created_at,
           has_unseen: false
@@ -2828,7 +3265,7 @@
       row.className = "status-row";
       const av = document.createElement("div");
       av.className = "avatar status-ring " + (g.has_unseen ? "unseen" : "seen");
-      fillAvatar(av, { id: g.user_id, name: g.author_name });
+      fillAvatar(av, { id: g.user_id, name: g.author_name, avatarKey: g.author_avatar_key });
       const mid = document.createElement("div");
       mid.className = "grow";
       const b = document.createElement("b");
@@ -3091,7 +3528,7 @@
       }
     });
 
-    fillAvatar($("svAvatar"), { id: st.user_id, name: st.author_name });
+    fillAvatar($("svAvatar"), { id: st.user_id, name: st.author_name, avatarKey: st.author_avatar_key || (isMine && me && (me.avatarKey || me.avatar_key)) || null });
     $("svAuthor").textContent = isMine ? "Estati mwen" : (st.author_name || "Kontak");
     $("svTime").textContent = relTime(st.created_at);
 
@@ -3161,6 +3598,14 @@
       $("svViewersPanel").hidden = true;
     }
 
+    const replyBar = $("svReplyBar");
+    const replyInp = $("svReplyInput");
+    if (replyBar) {
+      replyBar.hidden = !!isMine;
+      if (replyInp) replyInp.value = "";
+      if ($("svBars")) $("svBars").classList.remove("paused");
+    }
+
     // Record view if not mine and not yet viewed
     if (!isMine && !st.viewed_by_me) {
       st.viewed_by_me = true;
@@ -3203,6 +3648,49 @@
   }
 
   if ($("svClose")) $("svClose").onclick = closeStatusViewer;
+  function sendStatusReply() {
+    if (!svGroup || !svGroup.items[svIndex]) return;
+    const inp = $("svReplyInput");
+    const body = inp ? inp.value.trim() : "";
+    if (!body) return;
+    const st = svGroup.items[svIndex];
+    const statusRef = {
+      id: st.id,
+      kind: st.kind,
+      text: String(st.text_content || "").slice(0, 140),
+      authorName: st.author_name || "Kontak",
+      bgColor: st.bg_color || "#0C1C36"
+    };
+    pendingStatusReply = { peerId: Number(st.user_id), body, statusRef };
+    currentPeer = { id: Number(st.user_id), name: st.author_name || "Kontak", phone: st.author_phone || "", avatarKey: st.author_avatar_key || null };
+    if (inp) inp.value = "";
+    closeStatusViewer();
+    send({ type: "getOrCreateConversation", peerId: Number(st.user_id) });
+  }
+  if ($("svReplyInput")) {
+    $("svReplyInput").addEventListener("focus", () => {
+      clearSvTimer();
+      if ($("svBars")) $("svBars").classList.add("paused");
+    });
+    $("svReplyInput").addEventListener("input", () => {
+      clearSvTimer();
+      if ($("svBars")) $("svBars").classList.add("paused");
+    });
+    $("svReplyInput").addEventListener("blur", () => {
+      if ($("statusViewer") && !$("statusViewer").hidden && !$("svReplyInput").value.trim()) {
+        if ($("svBars")) $("svBars").classList.remove("paused");
+        const st = svGroup && svGroup.items[svIndex];
+        if (st && st.kind !== "video") {
+          clearSvTimer();
+          svTimer = setTimeout(() => nextStatusSlide(), 6000);
+        }
+      }
+    });
+    $("svReplyInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); sendStatusReply(); }
+    });
+  }
+  if ($("svReplySend")) $("svReplySend").onclick = sendStatusReply;
   if ($("svPrevBtn")) $("svPrevBtn").onclick = prevStatusSlide;
   if ($("svNextBtn")) $("svNextBtn").onclick = nextStatusSlide;
   if ($("svPrevZone")) $("svPrevZone").onclick = prevStatusSlide;
